@@ -11,7 +11,7 @@
 
 import type { Server } from "node:http";
 import express from "express";
-import { isSubmitterRunning } from "./submitter/index.js";
+import { getSubmitterHealth } from "./submitter/index.js";
 import { getConfig } from "./config/index.js";
 import { getTagJobStore } from "./stores/index.js";
 import { getComponentLogger } from "./utils/logger.js";
@@ -92,15 +92,15 @@ export function startMetricsServer(): void {
         return;
       }
 
-      const running = isSubmitterRunning();
+      const { running, consecutiveFailures, stalled, lastError } = getSubmitterHealth();
       batcherRunning.set(running ? 1 : 0);
 
-      const status = running ? "ok" : "degraded";
-      const statusCode = running ? 200 : 503;
+      // Not running, or every recent cycle failed or paused: nothing is being written.
+      const healthy = running && !stalled;
 
-      res.status(statusCode).json({
-        status,
-        batcher: { running },
+      res.status(healthy ? 200 : 503).json({
+        status: healthy ? "ok" : "degraded",
+        batcher: { running, consecutiveFailures, ...(lastError ? { lastError } : {}) },
       });
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);

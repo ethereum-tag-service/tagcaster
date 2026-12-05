@@ -3,7 +3,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { describe, expect, it } from "vitest";
 import { DryRunBroadcastError, createViemChainGateway } from "../chain.js";
-import { runSubmitterLoop } from "../index.js";
+import { type SubmitterHealth, getSubmitterHealth, runSubmitterLoop } from "../index.js";
 import type { CycleResult } from "../submitter.js";
 
 function deferred() {
@@ -88,6 +88,48 @@ describe("runSubmitterLoop (fix 2: no dead-lettering while paused)", () => {
     await handle.stop();
     expect(sweepsWhilePaused).toBe(0);
     expect(sweeps).toBeGreaterThan(0);
+  });
+});
+
+describe("runSubmitterLoop (health: a failing submitter is visible)", () => {
+  it("counts failed and paused cycles in a row, reports stalled from 3, and clears on a normal cycle", async () => {
+    const fakeKey = "testAlchemyKey_0123456789abcdefXYZ";
+    const steps: Array<() => CycleResult> = [
+      () => {
+        throw new Error(`HTTP request failed.\n\nStatus: 401\nURL: https://base-sepolia.g.alchemy.com/v2/${fakeKey}`);
+      },
+      () => ({ kind: "paused", error: { kind: "pause", name: "InsufficientFunds", message: "" } }),
+      () => {
+        throw new Error(`call to https://base-sepolia.g.alchemy.com/v2/${fakeKey} failed`);
+      },
+    ];
+    const seen: SubmitterHealth[] = [];
+    const recovered = deferred();
+    let cycle = 0;
+    const handle = runSubmitterLoop(
+      {
+        runCycle: async () => {
+          seen.push(getSubmitterHealth());
+          const step = steps[cycle++];
+          if (step) return step();
+          recovered.resolve();
+          return { kind: "idle" };
+        },
+      },
+      { pollIntervalMs: 600_000, pauseBackoffInitialMs: 1 },
+    );
+    await recovered.promise;
+    await new Promise((r) => setTimeout(r, 5));
+    const after = getSubmitterHealth();
+    await handle.stop();
+
+    // Health as seen at the start of cycles 1 to 4: after 0, 1, 2 and 3 failures.
+    expect(seen.map((h) => h.consecutiveFailures)).toEqual([0, 1, 2, 3]);
+    expect(seen.map((h) => h.stalled)).toEqual([false, false, false, true]);
+    expect(seen[1].lastError).toBe("HTTP request failed.");
+    expect(seen[2].lastError).toBe("paused: InsufficientFunds");
+    expect(seen[3].lastError).toBe("call to https://base-sepolia.g.alchemy.com/v2/[redacted] failed");
+    expect(after).toMatchObject({ consecutiveFailures: 0, stalled: false, lastError: null });
   });
 });
 
