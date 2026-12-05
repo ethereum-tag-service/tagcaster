@@ -174,6 +174,16 @@ export const submitterPaused = new Gauge({
 });
 
 /**
+ * Submitter cycles in a row that threw or paused (Gauge)
+ * 0 after any cycle that ran normally; /health is degraded from 3
+ */
+export const submitterConsecutiveFailures = new Gauge({
+  name: "ets_tc_submitter_consecutive_failures",
+  help: "Submitter cycles in a row that failed or paused; 0 after a normal cycle",
+  registers: [registry],
+});
+
+/**
  * Total batches submitted (Counter)
  * Incremented when a batch is submitted to the chain
  */

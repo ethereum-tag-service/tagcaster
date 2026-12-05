@@ -15,6 +15,7 @@ import { type Config, getConfig } from "../config/index.js";
 import { getChainWithHardhat } from "../utils/chainConfig.js";
 import { getComponentLogger } from "../utils/logger.js";
 import * as metrics from "../utils/metrics.js";
+import { redactSecrets } from "../utils/redact.js";
 import { createFallbackTransport } from "../utils/rpcTransport.js";
 import { type CastVisibilityChecker, FarcasterAppCastVisibility } from "./castVisibility.js";
 import { PolicyCache, createViemChainGateway } from "./chain.js";
@@ -39,10 +40,47 @@ const RESOLVE_FAIL_AFTER_SECONDS = 24 * 60 * 60;
 const HIDDEN_CAST_RECHECK_MIN_SECONDS = 5;
 const HIDDEN_CAST_RECHECK_MAX_SECONDS = 60;
 
+/** Cycles in a row that failed or paused before the submitter counts as stalled. */
+export const STALLED_AFTER_CONSECUTIVE_FAILURES = 3;
+const LAST_ERROR_MAX_LENGTH = 160;
+
 let _running = false;
+let _consecutiveFailures = 0;
+let _lastError: string | null = null;
 
 export function isSubmitterRunning(): boolean {
   return _running;
+}
+
+export interface SubmitterHealth {
+  running: boolean;
+  /** Cycles in a row that threw or paused; 0 after any cycle that ran normally. */
+  consecutiveFailures: number;
+  /** True from STALLED_AFTER_CONSECUTIVE_FAILURES failures in a row: nothing is being written. */
+  stalled: boolean;
+  /** First line of the latest failure, secrets removed; null when the last cycle ran normally. */
+  lastError: string | null;
+}
+
+export function getSubmitterHealth(): SubmitterHealth {
+  return {
+    running: _running,
+    consecutiveFailures: _consecutiveFailures,
+    stalled: _consecutiveFailures >= STALLED_AFTER_CONSECUTIVE_FAILURES,
+    lastError: _lastError,
+  };
+}
+
+function recordCycleFailure(summary: string): void {
+  _consecutiveFailures++;
+  _lastError = redactSecrets(summary.split("\n")[0]).slice(0, LAST_ERROR_MAX_LENGTH);
+  metrics.submitterConsecutiveFailures.set(_consecutiveFailures);
+}
+
+function recordCycleSuccess(): void {
+  _consecutiveFailures = 0;
+  _lastError = null;
+  metrics.submitterConsecutiveFailures.set(0);
 }
 
 export interface SubmitterLoopHandle {
@@ -96,6 +134,7 @@ export function runSubmitterLoop(
         const result = await submitter.runCycle();
         if (result.kind === "paused") {
           metrics.submitterPaused.set(1);
+          recordCycleFailure(`paused: ${result.error.name}`);
           logger.warn({ error: result.error.name, backoffMs }, "Submitter paused; retrying after backoff");
           await sleep(backoffMs);
           backoffMs = Math.min(backoffMs * 2, maxBackoff);
@@ -103,6 +142,7 @@ export function runSubmitterLoop(
         }
 
         metrics.submitterPaused.set(0);
+        recordCycleSuccess();
         backoffMs = initialBackoff;
 
         if (options.deadLetter && Date.now() - lastDeadLetter > deadLetterInterval) {
@@ -114,8 +154,9 @@ export function runSubmitterLoop(
         if (result.kind !== "progress") await sleep(options.pollIntervalMs);
       } catch (error) {
         metrics.batcherRestarts.inc();
+        recordCycleFailure(error instanceof Error ? error.message : String(error));
         logger.error(
-          { error: error instanceof Error ? error.message : String(error), backoffMs },
+          { error: error instanceof Error ? error.message : String(error), backoffMs, consecutiveFailures: _consecutiveFailures },
           "Submitter cycle failed; retrying after backoff",
         );
         await sleep(backoffMs);

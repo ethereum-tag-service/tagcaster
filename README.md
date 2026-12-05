@@ -127,7 +127,8 @@ Metrics server on port 9092: `GET /metrics` (Prometheus, `ets_tc_*`), `GET /heal
 
 - `scripts/monitoring/tc-metrics.sh` — live metrics, with an optional filter
 - `scripts/monitoring/tc-queue-depth.sh` — `tag_jobs` and `signed_requests` counts by status
-- `node scripts/daily-check.mjs` — balances, health, queue and last confirmed transaction of the live instance; exit 1 when something needs attention
+- `node scripts/daily-check.mjs` — balances, health, queue and last confirmed transaction of the live instance; exit 1 when something needs attention. `--json` carries one summary, `health.status` (`ok`, `degraded`, `down`)
+- `node scripts/health-watch.mjs` — runs the daily check and posts to Discord when the status changes (`docs/RUNBOOK.md`, Alerts)
 
 Operating the live instance (start/stop, balances, failed jobs, signer rotation): [docs/RUNBOOK.md](./docs/RUNBOOK.md).
 

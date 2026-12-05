@@ -10,7 +10,13 @@ async function health() {
   try {
     const res = await fetch("http://localhost:9092/health", { signal: AbortSignal.timeout(5000) });
     const body = await res.json().catch(() => null);
-    return { httpStatus: res.status, status: body?.status ?? null, submitterRunning: body?.batcher?.running ?? null };
+    return {
+      httpStatus: res.status,
+      status: body?.status ?? null,
+      submitterRunning: body?.batcher?.running ?? null,
+      consecutiveFailures: body?.batcher?.consecutiveFailures ?? null,
+      lastError: body?.batcher?.lastError ?? null,
+    };
   } catch (err) {
     return { httpStatus: null, status: null, submitterRunning: null, error: String(err?.message ?? err) };
   }

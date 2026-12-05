@@ -25,6 +25,37 @@ Read-only. It reports:
 
 Thresholds and addresses are environment variables; the script header lists them.
 
+The JSON output carries one summary, `health.status`:
+
+| Status | Meaning |
+|--------|---------|
+| `ok` | Nothing needs attention |
+| `degraded` | Something needs attention, and casts are still being written or the machine could not be asked: a low balance, a failed job, `flyctl` could not reach the machine |
+| `down` | Casts are not being written: `/health` not ok, a PENDING job older than 900 s, or no confirmed transaction for 6 hours |
+
+If the check says it could not reach the machine with `tunnel unavailable`, run `flyctl agent restart` and try again.
+
+## Alerts
+
+`scripts/health-watch.mjs` runs the daily check and posts to the ETS internal Discord channel when the status changes. Target: a visible cast is onchain within 15 minutes.
+
+```bash
+node scripts/health-watch.mjs --dry-run   # check and show the message; sends nothing, saves nothing
+```
+
+- A bad status is announced when 2 runs in a row see it; with a 10-minute timer, a stall is announced 25 to 35 minutes after the oldest waiting cast was posted.
+- Recovery is announced on the first `ok` run. While not ok, a reminder goes out every 6 hours.
+- The webhook is `HEALTH_DISCORD_WEBHOOK_URL`, a secret. Without it the script prints the message and sends nothing.
+- State is in `~/.local/state/tagcaster/health-watch.json`.
+- On the VPS a systemd user timer runs it every 10 minutes (`~/.config/systemd/user/tagcaster-health.{service,timer}`, not in this repo):
+
+```bash
+journalctl --user -u tagcaster-health.service -o cat -n 20   # recent runs, one JSON line each
+systemctl --user disable --now tagcaster-health.timer        # stop the alerts
+```
+
+After a key is rotated in the secrets manager, redeploy the processor: Fly receives secrets only when `scripts/deploy-flyio.sh` runs.
+
 ## Start, stop, restart
 
 ```bash
@@ -125,6 +156,6 @@ If the key may be exposed, do step 6 first. The submitter pauses on `signer not 
 |---------|-------|
 | No new records on the viewer | Daily check. Then logs: is the hub subscription active, is the submitter paused |
 | Records arrive about 10 minutes late | The Farcaster app API is failing; jobs are written after the grace period. `ets_tc_cast_visibility_checks_total{result="unknown"}` is rising. `TAGCASTER_SKIP_HIDDEN_CASTS=false` turns the check off |
-| `/health` returns 503 | Submitter not running; see `ets_tc_batcher_restarts_total` and the logs |
+| `/health` returns 503 | Submitter not running, or its last 3 or more cycles failed or paused. `batcher.lastError` in the response names the latest failure; the logs have the detail. An RPC error with status 401 means the Alchemy key on Fly is rejected: redeploy |
 | A request stays `BROADCAST` and nothing confirms | A transaction may be stuck in the mempool. The submitter waits for it and does not replace it (`tagcaster-x73`). Compare the submitter wallet's pending and latest nonce; a replacement transaction needs owner approval |
 | Deploy stops before staging secrets | A `TAGCASTER_DRY_RUN` Fly secret exists, or a `DB_*` secret name is missing; the script names it |

@@ -6,6 +6,11 @@
  *   node scripts/daily-check.mjs          # report; exit 1 if anything needs attention
  *   node scripts/daily-check.mjs --json   # one JSON object instead of text
  *
+ * The JSON object carries `health`: { component, status, reason, checkedAt },
+ * with status `ok`, `degraded` (something needs attention) or `down` (casts are
+ * not being written: /health not ok, a PENDING job over the limit, or no
+ * confirmed transaction within the idle limit).
+ *
  * Reports:
  *   - ETH balances of the channel (fees), the submitter wallet (gas) and the
  *     top-up funder wallet, read from Base Sepolia;
@@ -62,6 +67,8 @@ const MAX_PENDING_SECONDS = Number(process.env.CHECK_MAX_PENDING_SECONDS ?? 900)
 const MAX_IDLE_HOURS = Number(process.env.CHECK_MAX_IDLE_HOURS ?? 6);
 
 const problems = [];
+/** The subset of `problems` that means casts are not being written: the app is down, not just in need of attention. */
+const stalled = [];
 
 async function balances() {
   const client = createPublicClient({ chain: baseSepolia, transport: http(RPC_URL, { timeout: 20_000, retryCount: 2 }) });
@@ -122,20 +129,37 @@ function remoteStatus() {
 }
 
 function judge(status) {
+  const down = (text) => {
+    problems.push(text);
+    stalled.push(text);
+  };
   if (status.health.status !== "ok") {
-    problems.push(`/health is not ok (HTTP ${status.health.httpStatus ?? "none"}, status ${status.health.status ?? "none"})`);
+    const why = status.health.lastError ? `; last error: ${status.health.lastError}` : "";
+    down(`/health is not ok (HTTP ${status.health.httpStatus ?? "none"}, status ${status.health.status ?? "none"}${why})`);
   }
   if (status.oldestPendingSeconds > MAX_PENDING_SECONDS) {
-    problems.push(`oldest PENDING job is ${status.oldestPendingSeconds} s old (limit ${MAX_PENDING_SECONDS} s)`);
+    down(`oldest PENDING job is ${status.oldestPendingSeconds} s old (limit ${MAX_PENDING_SECONDS} s)`);
   }
   const failed = status.last24h.FAILED_FINAL ?? 0;
   if (failed > 0) problems.push(`${failed} job(s) FAILED_FINAL in the last 24 hours`);
   if (!status.lastConfirmed) {
-    problems.push("no confirmed request on record");
+    down("no confirmed request on record");
   } else if (status.lastConfirmed.ageSeconds > MAX_IDLE_HOURS * 3600) {
     const hours = (status.lastConfirmed.ageSeconds / 3600).toFixed(1);
-    problems.push(`last confirmed transaction was ${hours} h ago (limit ${MAX_IDLE_HOURS} h)`);
+    down(`last confirmed transaction was ${hours} h ago (limit ${MAX_IDLE_HOURS} h)`);
   }
+}
+
+/**
+ * The one-answer summary other tools read (scripts/health-watch.mjs, an
+ * ETS-level roll-up): `ok`, `degraded` (needs attention, casts still written or
+ * unknown) or `down` (casts are not being written).
+ */
+function summarize(time) {
+  const status = stalled.length > 0 ? "down" : problems.length > 0 ? "degraded" : "ok";
+  const first = stalled[0] ?? problems[0];
+  const more = problems.length > 1 ? ` (+${problems.length - 1} more)` : "";
+  return { component: "tagcaster", status, reason: first ? `${first}${more}` : "nothing needs attention", checkedAt: time };
 }
 
 function counts(map) {
@@ -154,7 +178,7 @@ function printText(report) {
   if (s) {
     console.log("");
     console.log("Processor");
-    console.log(`  health            ${s.health.status ?? "unreachable"}`);
+    console.log(`  health            ${s.health.status ?? "unreachable"}${s.health.lastError ? `  (${s.health.lastError})` : ""}`);
     console.log(`  jobs              ${counts(s.jobs)}`);
     console.log(`  requests          ${counts(s.requests)}`);
     console.log(`  oldest pending    ${s.oldestPendingSeconds} s`);
@@ -175,6 +199,7 @@ function printText(report) {
 
 const report = { time: new Date().toISOString(), app: APP, balances: await balances(), status: remoteStatus(), problems };
 if (report.status) judge(report.status);
+report.health = summarize(report.time);
 if (JSON_OUT) console.log(JSON.stringify(report));
 else printText(report);
 process.exit(problems.length === 0 ? 0 : 1);

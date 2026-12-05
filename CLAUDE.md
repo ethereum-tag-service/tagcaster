@@ -24,6 +24,7 @@ This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS 
 | `./scripts/fork-test.sh` | Fork + Postgres integration tests (Anvil fork of Base Sepolia, throwaway Postgres; opt-in) |
 | `./scripts/deploy-flyio.sh staging` | Stage Fly.io secrets and deploy |
 | `node scripts/daily-check.mjs` | Read-only check of the live instance: balances, health, queue, last confirmed tx (runbook: `docs/RUNBOOK.md`) |
+| `node scripts/health-watch.mjs --dry-run` | Run the check and show what the Discord alert would say; sends nothing |
 | `cd web && corepack pnpm install --frozen-lockfile && corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build` | Viewer app gate (`web/`, own lockfile; CI job `web`) |
 
 ## Architecture
@@ -215,11 +216,21 @@ The Farcaster app does not show casts from some accounts. With `TAGCASTER_SKIP_H
 
 ```json
 // Healthy (200)
-{"status": "ok", "batcher": {"running": true}}
+{"status": "ok", "batcher": {"running": true, "consecutiveFailures": 0}}
 
 // Degraded (503) - submitter not running when enabled
-{"status": "degraded", "batcher": {"running": false}}
+{"status": "degraded", "batcher": {"running": false, "consecutiveFailures": 0}}
+
+// Degraded (503) - 3 or more cycles in a row failed or paused: nothing is being written
+{"status": "degraded", "batcher": {"running": true, "consecutiveFailures": 7, "lastError": "HTTP request failed."}}
 ```
+
+`lastError` is the first line of the latest failure with secrets removed (`src/utils/redact.ts`). One normal cycle clears the count.
+
+### Health answer and alerts
+
+- `node scripts/daily-check.mjs --json` carries `health`: `{ component: "tagcaster", status, reason, checkedAt }`. `down`: casts are not being written (`/health` not ok, a PENDING job older than 900 s, or no confirmed transaction for 6 hours). `degraded`: something else needs attention (a low balance, a failed job, the machine unreachable). `ok` otherwise. This is the answer an ETS-level roll-up reads.
+- `node scripts/health-watch.mjs` runs the check and posts to Discord (`HEALTH_DISCORD_WEBHOOK_URL`, a secret) when the status changes: a bad status after 2 runs in a row, recovery on the first `ok` run, a reminder every 6 hours while not ok. State: `~/.local/state/tagcaster/health-watch.json`. Meant for a 10-minute timer on the VPS (not in this repo).
 
 ### Prometheus Metrics
 
@@ -228,6 +239,7 @@ The Farcaster app does not show casts from some accounts. With `TAGCASTER_SKIP_H
 | `ets_tc_batcher_running` | Gauge | 1 if the submitter is running |
 | `ets_tc_batcher_restarts_total` | Counter | Submitter cycles that failed and backed off |
 | `ets_tc_submitter_paused` | Gauge | 1 while paused on a funds, policy or resolution error |
+| `ets_tc_submitter_consecutive_failures` | Gauge | Submitter cycles in a row that failed or paused; 0 after a normal cycle; `/health` is degraded from 3 |
 | `ets_tc_jobs_pending` | Gauge | PENDING jobs |
 | `ets_tc_jobs_submitted` | Gauge | SUBMITTED jobs |
 | `ets_tc_jobs_oldest_pending_age_seconds` | Gauge | Age of the oldest PENDING job |

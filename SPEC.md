@@ -18,6 +18,7 @@ A Farcaster app built on ETS: writes each hashtagged cast to ETS as a tagging re
 **`GET /health`** — Submitter status. The response key is `batcher` (unchanged for existing consumers).
 - If the submitter is disabled (`FARCASTER_BATCHING_ENABLED=false`): `200` with `batcher.status=DISABLED`.
 - If it is enabled and not running: `503` with `status=degraded`.
+- If it is running and its last 3 or more cycles in a row failed or paused: `503` with `status=degraded`. `batcher.consecutiveFailures` is the count; `batcher.lastError` is the first line of the latest failure, secrets removed.
 
 ## Components
 
