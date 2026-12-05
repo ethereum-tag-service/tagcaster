@@ -1,0 +1,67 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { EMPTY_COPY, Feed, FeedSkeleton, NO_OLDER_COPY, SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
+import type { FeedCard } from "@/lib/view/types";
+
+const card: FeedCard = {
+  key: "1",
+  props: {
+    tags: [{ machineName: "farcaster", display: "#Farcaster" }],
+    tagger: "0xc77d66286d8832112225de79717fbaac4727a901",
+    recordTime: 1795838700,
+    links: { etscan: null, tx: null, farcaster: null },
+    tagHref: (m) => `/tag/${m}`,
+    taggerHref: "/tagger/0xc77d66286d8832112225de79717fbaac4727a901",
+    cast: { state: "unavailable", reason: "not_found" },
+  },
+};
+
+const render = (el: React.ReactElement) => renderToStaticMarkup(el);
+
+describe("Feed", () => {
+  it("renders the error state as an alert", () => {
+    const html = render(<Feed feed={{ ok: false }} older={false} newestHref="/" />);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(SUBGRAPH_ERROR_COPY.replace("'", "&#x27;"));
+    expect(html).not.toContain("<ol");
+  });
+
+  it("renders the empty state, with custom copy", () => {
+    expect(render(<Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older={false} newestHref="/" />)).toContain(
+      EMPTY_COPY,
+    );
+    expect(
+      render(
+        <Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older={false} newestHref="/" emptyCopy="No Tagcaster records for #x." />,
+      ),
+    ).toContain("No Tagcaster records for #x.");
+  });
+
+  it("says there are no older records on an empty cursor page, with a link back", () => {
+    const html = render(<Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older newestHref="/tag/x" />);
+    expect(html).toContain(NO_OLDER_COPY);
+    expect(html).toContain('href="/tag/x"');
+  });
+
+  it("lists cards and links to the older page as a plain anchor", () => {
+    const html = render(<Feed feed={{ ok: true, value: { cards: [card], nextCursor: "abc_-1" } }} older={false} newestHref="/" />);
+    expect(html).toContain("<ol");
+    expect(html.match(/<article/g)).toHaveLength(1);
+    expect(html).toContain('href="?cursor=abc_-1"');
+    expect(html).toContain("Load older casts");
+    expect(html).not.toContain("Newest casts");
+  });
+
+  it("has no load-older link on the last page", () => {
+    const html = render(<Feed feed={{ ok: true, value: { cards: [card], nextCursor: null } }} older={false} newestHref="/" />);
+    expect(html).not.toContain("Load older casts");
+  });
+});
+
+describe("FeedSkeleton", () => {
+  it("marks the container busy and renders skeleton cards", () => {
+    const html = render(<FeedSkeleton count={3} />);
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/data-skeleton="true"/g)).toHaveLength(3);
+  });
+});

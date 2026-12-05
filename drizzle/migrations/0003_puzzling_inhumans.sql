@@ -1,0 +1,1 @@
+ALTER TABLE "tag_jobs" ADD COLUMN "resolve_failed_at" timestamp;

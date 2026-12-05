@@ -1,0 +1,65 @@
+// SERVER-ONLY. Part of the subgraph data layer; do not import from client components.
+
+export type ViewTag = {
+  /** ETS tag id (sequential). Tagscan's tag route takes this. */
+  id: string;
+  machineName: string;
+  /** Display form, e.g. "#Farcaster". */
+  display: string;
+};
+
+export type ViewRecord = {
+  /** Tagging record id. */
+  id: string;
+  txHash: string;
+  /** Unix seconds. */
+  timestamp: number;
+  /** Lowercase 0x cast hash, or null when the target URI is not a Tagcaster cast URL. */
+  castHash: string | null;
+  /** Lowercase tagger address. */
+  tagger: string;
+  tags: ViewTag[];
+};
+
+export type FeedPage = {
+  records: ViewRecord[];
+  /** Opaque cursor for the next page; null on the last page. */
+  nextCursor: string | null;
+};
+
+export type FeedOptions = { cursor?: string | null };
+
+export type TagInfo = { id: string; machineName: string; displayVersion: string };
+
+/**
+ * Counts over the channel's most recent records, not all time.
+ * `windowSize` is the number of records scanned; `complete` is true when that
+ * window held every record on the channel, so the counts are exact.
+ */
+export type RecentWindow = { windowSize: number; complete: boolean };
+
+export type TopTag = ViewTag & {
+  /** Records in the window that carry this tag. */
+  recordCount: number;
+};
+
+export type TopTags = RecentWindow & { tags: TopTag[] };
+
+export type Totals = {
+  /** All-time tagging records on the channel (Channel.taggingRecordsPublished). */
+  recordCount: number;
+  /** Distinct taggers in the recent window (no per-channel tagger counter exists). */
+  taggers: RecentWindow & { count: number };
+};
+
+/** Raw subgraph shapes. */
+export type RawTag = { id: string; machineName: string; displayVersion: string };
+export type RawRecord = {
+  id: string;
+  txnHash: string;
+  timestamp: string;
+  target: { targetURI: string } | null;
+  tags: RawTag[] | null;
+  tagger: { id: string } | null;
+};
+export type RawWindowRecord = { tags: RawTag[] | null; tagger: { id: string } | null };

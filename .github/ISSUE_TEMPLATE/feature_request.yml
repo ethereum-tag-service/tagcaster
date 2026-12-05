@@ -1,0 +1,16 @@
+name: Feature request
+description: Suggest something Tagcaster or the viewer should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+      description: Describe the feature, and the problem it would solve for you.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else
+      description: Examples, links, or screenshots.

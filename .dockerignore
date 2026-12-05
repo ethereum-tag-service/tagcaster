@@ -1,0 +1,19 @@
+# Docker build context for the processor image (Dockerfile).
+# The image copies package.json, pnpm-lock.yaml, tsconfig*.json,
+# drizzle.config.ts, src/, scripts/ and drizzle/. Everything below is
+# not needed in the image.
+
+# Viewer app: separate package, deployed on Vercel
+web/
+
+node_modules/
+dist/
+logs/
+.git/
+.github/
+.beads/
+.dolt/
+.env
+.env.*
+*.pem
+screenshots/

@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
+.env*.local
+# Written by `next dev` (Next.js agent rules).
+/AGENTS.md

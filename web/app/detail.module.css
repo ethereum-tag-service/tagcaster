@@ -1,0 +1,104 @@
+/* Shared layout for the tag, tagger, about and not-found pages. */
+.main {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+
+.column {
+  max-width: 640px;
+}
+
+.back {
+  font-size: 14px;
+}
+
+.head {
+  margin: 12px 0 28px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px 32px;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--tc-font-display);
+  font-weight: 700;
+  font-size: 48px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--tc-chip-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.facts {
+  margin: 0;
+  display: flex;
+  gap: 28px;
+  font-size: 14px;
+}
+
+.facts dt {
+  color: var(--tc-muted);
+}
+
+.facts dd {
+  margin: 0;
+  font-family: var(--tc-font-mono);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.headLink {
+  font-size: 14px;
+}
+
+.message {
+  margin: 12px 0 0;
+  font-size: 17px;
+}
+
+.prose h1 {
+  margin: 0 0 16px;
+  font-family: var(--tc-font-display);
+  font-size: 36px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.prose h2 {
+  margin: 32px 0 8px;
+  font-family: var(--tc-font-display);
+  font-size: 20px;
+}
+
+.prose p,
+.prose ul {
+  margin: 0 0 12px;
+}
+
+.prose ul {
+  padding-left: 20px;
+}
+
+.mono {
+  font-family: var(--tc-font-mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .main {
+    padding: 20px 16px 48px;
+  }
+
+  .title {
+    font-size: 36px;
+  }
+
+  .prose h1 {
+    font-size: 30px;
+  }
+}

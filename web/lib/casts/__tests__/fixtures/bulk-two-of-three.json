@@ -1,0 +1,75 @@
+{
+  "result": {
+    "casts": [
+      {
+        "object": "cast",
+        "hash": "0xc8d2266737f8fbeabd13334525fda63e479edb27",
+        "timestamp": "2026-11-28T19:05:03.000Z",
+        "text": "Join & Earn $USDC -  10K USDC airdrop Campaign#Defi #clawcaster #Farcaster",
+        "author": {
+          "object": "user",
+          "fid": 1078705,
+          "username": "xthread",
+          "display_name": "Xthread.net",
+          "pfp_url": "https://imagedelivery.net/BXluQx4ige9GuW0Ia56BHw/31850cbf-2ad5-4377-1e16-383ca5fd4d00/original"
+        },
+        "embeds": [
+          {
+            "url": "https://xthread.net/airdrop",
+            "metadata": {
+              "_status": "RESOLVED",
+              "html": {
+                "ogUrl": "https://xthread.net/airdrop",
+                "ogTitle": "~$5M airdrop in $XON Airdrop - Xthread",
+                "ogDescription": "~5M Dollars airdrop in $XON",
+                "ogSiteName": "xthread.net",
+                "ogImage": [
+                  {
+                    "url": "https://xthread.net/airdrop.png"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "channel": null,
+        "parent_hash": null,
+        "reactions": {
+          "likes_count": 0
+        },
+        "replies": {
+          "count": 0
+        }
+      },
+      {
+        "object": "cast",
+        "hash": "0xd288759ec33b7591066ddb50e7a8347cedc8857a",
+        "timestamp": "2026-11-28T04:53:28.000Z",
+        "text": "@borodutch  Can you have your agent add a 'copy Customize info' button to the top, where we can click to snag all of the customizations/variables/etc to load into our llm, so we can quick cook up our own variations and plan for the other customizable elements? 😇 🙏\n\n#WhatChannelShouldICastThisIn? #Hashtags!",
+        "author": {
+          "object": "user",
+          "fid": 409857,
+          "username": "yerbearserker",
+          "display_name": "yerbearserker.base.eth 🏛️",
+          "pfp_url": "https://imagedelivery.net/BXluQx4ige9GuW0Ia56BHw/7a12f36e-a012-4d3f-981a-d44a2e5ccd00/original"
+        },
+        "embeds": [
+          {
+            "url": "https://imagedelivery.net/BXluQx4ige9GuW0Ia56BHw/548cb2b1-a710-469c-4337-5a324a5cc900/original",
+            "metadata": {
+              "_status": "PENDING"
+            }
+          }
+        ],
+        "channel": null,
+        "parent_hash": null,
+        "reactions": {
+          "likes_count": 4
+        },
+        "replies": {
+          "count": 3
+        }
+      }
+    ]
+  }
+}

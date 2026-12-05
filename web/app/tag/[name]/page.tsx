@@ -1,0 +1,117 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { Feed, FeedSkeleton } from "@/components/feed/Feed";
+import { BackToFeed } from "@/components/site/BackToFeed";
+import { NewTabLink } from "@/components/site/NewTabLink";
+import { etscanTagUrl } from "@/lib/links";
+import { getTag, getTagFeed, getTopTags, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
+import { decodeCursor } from "@/lib/subgraph/cursor";
+import { hashtag } from "@/lib/view/format";
+import { loadFeed, loadSubgraph } from "@/lib/view/load";
+import { cursorParam, decodeSegment } from "@/lib/view/params";
+import { tagHref } from "@/lib/view/record-to-card";
+import { exactTagCount } from "@/lib/view/totals";
+import styles from "../../detail.module.css";
+
+// Per request: a subgraph outage cannot fail `next build`.
+export const dynamic = "force-dynamic";
+
+type Props = {
+  params: Promise<{ name: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const name = hashtag(decodeSegment((await params).name));
+  return {
+    title: name,
+    description: `Farcaster casts tagged ${name}, recorded on the Ethereum Tag Service by Tagcaster.`,
+  };
+}
+
+export default async function TagPage({ params, searchParams }: Props) {
+  const name = decodeSegment((await params).name);
+  const cursor = cursorParam((await searchParams).cursor);
+  // Input checks and the tag lookup run before anything streams, so an
+  // unknown tag is a real 404.
+  if (cursor && !decodeCursor(cursor)) notFound();
+  try {
+    normalizeMachineName(name);
+  } catch {
+    notFound();
+  }
+  const tag = await loadSubgraph("tag", () => getTag(name));
+  if (tag.ok && !tag.value) notFound();
+  const info: TagInfo | null = tag.ok ? tag.value : null;
+  const display = hashtag(info?.displayVersion ?? name);
+  const etscan = info ? etscanTagUrl(info.id) : null;
+
+  return (
+    <main id="main" className={styles.main}>
+      <BackToFeed className={styles.back} />
+      <div className={`${styles.head} ${styles.column}`}>
+        <h1 className={styles.title}>{display}</h1>
+        {info ? (
+          <dl className={styles.facts}>
+            <Suspense fallback={null}>
+              <TagCount tagId={info.id} />
+            </Suspense>
+            <div>
+              <dt>Tag ID</dt>
+              <dd>{info.id}</dd>
+            </div>
+          </dl>
+        ) : null}
+        {etscan ? (
+          <NewTabLink className={styles.headLink} href={etscan}>
+            {display} on Tagscan
+          </NewTabLink>
+        ) : null}
+      </div>
+
+      <section aria-label={`Casts tagged ${display}`} className={styles.column}>
+        <Suspense key={cursor ?? ""} fallback={<FeedSkeleton />}>
+          <TagFeed
+            name={name}
+            cursor={cursor}
+            newestHref={tagHref(info?.machineName ?? name)}
+            emptyCopy={`No Tagcaster records for ${display}.`}
+            failed={!tag.ok}
+          />
+        </Suspense>
+      </section>
+    </main>
+  );
+}
+
+async function TagFeed({
+  name,
+  cursor,
+  newestHref,
+  emptyCopy,
+  failed,
+}: {
+  name: string;
+  cursor: string | undefined;
+  newestHref: string;
+  emptyCopy: string;
+  failed: boolean;
+}) {
+  // The tag lookup already failed: show the outage without a second wait.
+  const feed = failed ? ({ ok: false } as const) : await loadFeed("tag feed", () => getTagFeed(name, { cursor }));
+  return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} />;
+}
+
+/** Record count for the tag, only when exact (the window held every channel record). */
+async function TagCount({ tagId }: { tagId: string }) {
+  const top = await loadSubgraph("tag count", () => getTopTags(100));
+  const count = top.ok ? exactTagCount(top.value, tagId) : null;
+  if (count === null) return null;
+  return (
+    <div>
+      <dt>Records</dt>
+      <dd>{count.toLocaleString("en-US")}</dd>
+    </div>
+  );
+}

@@ -1,0 +1,88 @@
+.profile {
+  margin: 12px 0 24px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+}
+
+.identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.avatar {
+  flex: 0 0 64px;
+  width: 64px;
+  height: 64px;
+  border-radius: 999px;
+  object-fit: cover;
+  background: var(--tc-bone);
+}
+
+.avatarFallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.names {
+  min-width: 0;
+}
+
+.name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.username {
+  margin: 0;
+  color: var(--tc-muted);
+  overflow-wrap: anywhere;
+}
+
+.addressTitle {
+  margin: 0;
+  font-family: var(--tc-font-mono);
+  font-size: 18px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.address {
+  margin: 0;
+  font-family: var(--tc-font-mono);
+  font-size: 12px;
+  color: var(--tc-muted);
+  overflow-wrap: anywhere;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  font-size: 14px;
+}
+
+@media (max-width: 480px) {
+  /* Full-bleed at phone width, as in the tagger mockup. */
+  .profile {
+    margin: -20px -16px 0;
+    padding: 20px 16px;
+    border-radius: 0;
+    border-inline: 0;
+    border-top: 0;
+  }
+}

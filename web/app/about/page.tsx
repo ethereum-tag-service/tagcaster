@@ -1,0 +1,95 @@
+import type { Metadata } from "next";
+import { NewTabLink } from "@/components/site/NewTabLink";
+import { etscanChannelUrl } from "@/lib/links";
+import { ETS_URL, FARCASTER_FEEDBACK_URL, FEEDBACK_EMAIL, NEW_ISSUE_URL, REPO_PUBLIC, REPO_URL } from "@/lib/site";
+import styles from "../detail.module.css";
+
+// Per request: the channel address comes from runtime env.
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "About",
+  description: "What Tagcaster does and where the viewer's data comes from.",
+};
+
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+function channelAddress(): string | null {
+  const raw = process.env.TAGCASTER_CHANNEL_ADDRESS?.trim();
+  return raw && ADDRESS_RE.test(raw) ? raw : null;
+}
+
+export default function AboutPage() {
+  const channel = channelAddress();
+  const channelLink = channel ? etscanChannelUrl(channel) : null;
+  return (
+    <main id="main" className={styles.main}>
+      <article className={`${styles.column} ${styles.prose}`}>
+        <h1>About Tagcaster</h1>
+
+        <h2>What it does</h2>
+        <p>
+          Tagcaster reads hashtags in Farcaster casts. For each cast with hashtags, it writes the cast and its hashtags
+          (up to 5) to the Ethereum Tag Service on Base Sepolia as a tagging record. The record is attributed to the cast
+          author&apos;s wallet.
+        </p>
+
+        <h2>Where the data comes from</h2>
+        <ul>
+          <li>Tagging records, tags and taggers: the ETS subgraph.</li>
+          <li>Cast text, authors and embeds: Farcaster, through Neynar.</li>
+        </ul>
+
+        <h2>Records and casts</h2>
+        <p>
+          Tagging records are stored onchain. Casts can be deleted on Farcaster. When a cast is deleted, its record
+          stays and the viewer shows the record without the cast. New records store a short excerpt of the cast text,
+          and the excerpt stays onchain even if the cast is deleted.
+        </p>
+
+        <h2>Channel</h2>
+        {channel ? (
+          <p>
+            Tagcaster writes through its ETS channel <span className={styles.mono}>{channel}</span>
+            {channelLink ? (
+              <>
+                {" "}
+                (<NewTabLink href={channelLink}>Tagscan</NewTabLink>)
+              </>
+            ) : null}
+            .
+          </p>
+        ) : (
+          <p>Tagcaster writes through its own ETS channel.</p>
+        )}
+
+        <h2 id="feedback">Feedback</h2>
+        <ul>
+          {REPO_PUBLIC ? (
+            <li>
+              <NewTabLink href={NEW_ISSUE_URL}>Report a bug or request a feature</NewTabLink> on GitHub
+            </li>
+          ) : null}
+          <li>
+            <NewTabLink href={FARCASTER_FEEDBACK_URL}>Cast to @tagcaster</NewTabLink> on Farcaster
+          </li>
+          <li>
+            Email <a href={`mailto:${FEEDBACK_EMAIL}`}>{FEEDBACK_EMAIL}</a>
+          </li>
+        </ul>
+
+        <h2>Links</h2>
+        <ul>
+          <li>
+            <NewTabLink href={ETS_URL}>Ethereum Tag Service</NewTabLink>
+          </li>
+          {REPO_PUBLIC ? (
+            <li>
+              <NewTabLink href={REPO_URL}>Tagcaster source code</NewTabLink>
+            </li>
+          ) : null}
+        </ul>
+      </article>
+    </main>
+  );
+}

@@ -1,0 +1,64 @@
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  overflow: hidden;
+}
+
+/* The card draws its own bottom rule; the list border closes the last one. */
+.list > li:last-child > * {
+  border-bottom: 0;
+}
+
+.more {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--tc-input-border);
+  border-radius: 8px;
+  background: var(--tc-card);
+  color: var(--tc-text);
+  font-weight: 500;
+}
+
+.button:hover {
+  border-color: var(--tc-link);
+  color: var(--tc-text);
+  text-decoration: none;
+}
+
+.state {
+  margin: 0;
+  padding: 28px 20px;
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  color: var(--tc-muted-strong);
+  text-align: center;
+}
+
+.error {
+  background: var(--tc-unavailable-bg);
+}
+
+@media (max-width: 480px) {
+  /* Full-bleed at phone width, as in the tagger mockup. */
+  .list,
+  .state {
+    margin-inline: -16px;
+    border-radius: 0;
+    border-inline: 0;
+  }
+}

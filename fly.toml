@@ -1,0 +1,49 @@
+# fly.toml app configuration file for tagcaster-processor-staging
+#
+# This is the STAGING config only (live on Base Sepolia: TAGCASTER_DRY_RUN = 'false').
+# There is no production config. scripts/deploy-flyio.sh refuses `production`;
+# a production deploy needs owner approval and its own config file.
+#
+# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
+
+app = 'tagcaster-processor-staging'
+primary_region = 'sjc'
+kill_signal = 'SIGTERM'
+kill_timeout = '30s'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+# Apply drizzle/migrations before the new version starts. A non-zero exit
+# (DB unreachable, failed DDL, or a pushed schema: public.tag_jobs with no
+# drizzle.__drizzle_migrations journal) aborts the deploy and keeps the
+# running version.
+[deploy]
+  release_command = 'node dist/migrate-cli.js'
+
+[env]
+  ENVIRONMENT = 'staging'
+  LOG_LEVEL = 'info'
+  NODE_ENV = 'production'
+  # Tagcaster-specific config
+  # TAGCASTER_CHANNEL_ADDRESS and TAGCASTER_SIGNER_KEY set via Fly secrets (scripts/deploy-flyio.sh)
+  TAGCASTER_ENABLED = 'true'
+  FARCASTER_BATCHING_ENABLED = 'true'
+  FARCASTER_HUB_URL = 'hub-grpc-api.neynar.com'
+  BATCH_MAX_CASTS = '20'
+  BATCH_POLL_MS = '1000'
+  # Live (tagcaster-ld6, owner-approved after the ets-k5p9.4 dry-run soak):
+  # every request is broadcast as a real applyTags on Base Sepolia. 'true'
+  # signs and simulates only, never broadcasts.
+  # A TAGCASTER_DRY_RUN Fly secret would override this value; deploy-flyio.sh
+  # --unset-obsolete-secrets removes it.
+  TAGCASTER_DRY_RUN = 'false'
+
+[[vm]]
+  memory = '1024mb'
+  cpu_kind = 'shared'
+  cpus = 1
+
+[[metrics]]
+  port = 9092
+  path = '/metrics'

@@ -1,0 +1,41 @@
+{
+  "_note": "Hand-written, not a live response. Embed shapes follow Neynar's Embed schema (EmbedUrl | EmbedCast) for cases the live fixtures lack.",
+  "result": {
+    "casts": [
+      {
+        "object": "cast",
+        "hash": "0xAAAA000000000000000000000000000000000001",
+        "timestamp": "2026-11-27T10:00:00Z",
+        "text": "quote, video and odd embeds #test",
+        "author": { "object": "user", "fid": 1, "username": "alice", "display_name": "Alice", "pfp_url": null },
+        "channel": { "object": "channel_dehydrated", "id": "tagcaster", "name": "Tagcaster", "image_url": "https://example.com/ch.png" },
+        "embeds": [
+          {
+            "cast": {
+              "object": "cast_embedded",
+              "hash": "0xbbbb000000000000000000000000000000000002",
+              "text": "the quoted cast",
+              "author": { "object": "user_dehydrated", "fid": 2, "username": "bob", "display_name": "Bob" }
+            },
+            "cast_id": { "fid": 2, "hash": "0xbbbb000000000000000000000000000000000002" }
+          },
+          { "cast_id": { "fid": 3, "hash": "0xcccc000000000000000000000000000000000003" } },
+          { "url": "https://stream.warpcast.com/v1/video/abc.m3u8", "metadata": { "content_type": "application/x-mpegurl" } },
+          { "url": "https://example.com/photo.JPG", "metadata": { "_status": "PENDING" } },
+          { "url": "https://example.com/thing", "metadata": { "content_type": "application/octet-stream" } },
+          { "url": "javascript:alert(1)" },
+          { "url": 42 },
+          { "something": "else" },
+          null
+        ]
+      },
+      {
+        "object": "cast",
+        "hash": "0xdddd000000000000000000000000000000000004",
+        "text": "no timestamp, dropped",
+        "author": { "fid": 4, "username": "dan" },
+        "embeds": []
+      }
+    ]
+  }
+}

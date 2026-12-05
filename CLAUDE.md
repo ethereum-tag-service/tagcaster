@@ -1,0 +1,287 @@
+<!-- last-reviewed: 2026-11-27 -->
+# Tagcaster - Claude Context
+
+Agent rules for this repo are in [AGENTS.md](./AGENTS.md).
+
+## Overview
+
+Tagcaster is a Farcaster app built on [ETS](https://github.com/ethereum-tag-service/ets). It writes each hashtagged cast to ETS as a tagging record credited to its author, and pays the fees through its own ETSChannel, calling `ETSChannel.applyTags` directly. It has no protocol role, and no ETS service is in the write path.
+
+> **Target data**: each new record carries ETS Target Metadata v0 for its cast (`title`, `publishedAt`, `contentType`, `semanticType`), built and validated before signing (`tagcaster-u4g`). See [Target data](#target-data).
+
+This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. ETS code it needs is vendored under `src/vendor/` (see README).
+
+## Quick Reference
+
+| Command | Purpose |
+|---------|---------|
+| `corepack pnpm install` | Install (Node 22, `fnm use 22`) |
+| `corepack pnpm typecheck` | `tsc --noEmit` |
+| `corepack pnpm test` | `vitest run` |
+| `corepack pnpm test:dist` | Build, then import every `dist/` module under plain node (`scripts/dist-smoke.mjs`; CI runs it) |
+| `corepack pnpm dev` | Start the processor |
+| `corepack pnpm db:migrate` | Apply `drizzle/migrations` (`src/migrate-cli.ts`; `node dist/migrate-cli.js` in the image) |
+| `./scripts/fork-test.sh` | Fork + Postgres integration tests (Anvil fork of Base Sepolia, throwaway Postgres; opt-in) |
+| `./scripts/deploy-flyio.sh staging` | Stage Fly.io secrets and deploy |
+| `node scripts/daily-check.mjs` | Read-only check of the live instance: balances, health, queue, last confirmed tx (runbook: `docs/RUNBOOK.md`) |
+| `cd web && corepack pnpm install --frozen-lockfile && corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build` | Viewer app gate (`web/`, own lockfile; CI job `web`) |
+
+## Architecture
+
+```
+[Farcaster Hub] → [FarcasterListener] → [CastProcessor] → tag_jobs (raw cast: castHash, fid, tags, clipped text, timestamp)
+   (resume: hub_cursor fromId)                                  ↓
+                                                     [DirectSubmitter loop]
+                         cast shown in the Farcaster app? hidden → SKIPPED (no record)
+                         fid → tagger + username (Neynar, cached) · target data per record
+                         one AuthorizedTagRequest per tagger, within the size limits and fee ceiling
+                         signed by the channel's authorized signer (ASSERTED) → signed_requests
+                                                                ↓
+                         ETSChannel.applyTags from Tagcaster's wallet (SPONSORED) → receipt → CONFIRMED
+```
+
+The write path is `src/submitter/`. The header of `src/submitter/submitter.ts` states the idempotency rules.
+
+### Components
+
+| Component | Purpose |
+|-----------|---------|
+| `FarcasterListener` | Wires the hub connection, health monitor and cast processor |
+| `FarcasterConnection` | Hub subscription with reconnect; resumes from `hub_cursor` |
+| `CastProcessor` | Extracts hashtags, enqueues the raw cast in `tag_jobs` with its clipped text and timestamp |
+| `DirectSubmitter` | Drops casts the Farcaster app hides, resolves taggers and usernames, builds target data, builds and signs requests, broadcasts, confirms |
+| `runSubmitterLoop` | Supervised loop: poll, pause backoff, graceful stop |
+
+## Project Structure
+
+```
+.
+├── src/
+│   ├── submitter/      # Direct write path: request building, chain gateway, store, loop
+│   ├── handlers/       # Farcaster listener, connection, cast processor, stream health
+│   ├── stores/         # TagJobStore (ingest + queue counts), HubCursorStore
+│   ├── db/             # Drizzle schema + connection
+│   ├── config/         # Configuration (env → Config)
+│   ├── utils/          # Logger, metrics, RPC transport, hashtag extraction
+│   ├── vendor/         # Vendored ETS code (do not edit; re-vendor)
+│   ├── server.ts       # Metrics + health server
+│   ├── migrate.ts      # Migration library (runMigrations, push guard, error chain)
+│   ├── migrate-cli.ts  # Migration entry (Fly release_command: node dist/migrate-cli.js)
+│   └── index.ts        # Main entry point
+├── web/                # Viewer app (Next.js, Vercel); own package.json + lockfile, not in the Docker image
+├── drizzle/migrations/ # Schema migrations (the schema of record)
+└── scripts/
+    ├── monitoring/     # tc-metrics.sh, tc-queue-depth.sh
+    ├── db-push.ts      # Legacy schema push (writes no migration journal); not used
+    ├── dist-smoke.mjs  # Load the built dist/ graph under plain node (pnpm test:dist)
+    ├── fork-test.sh    # Fork + Postgres integration tests
+    └── deploy-flyio.sh # Fly.io deploy
+```
+
+## Configuration
+
+Key environment variables (full list: `.env.example`):
+
+| Variable | Purpose |
+|----------|---------|
+| `TAGCASTER_SIGNER_KEY` | **Required in every mode**, including listener-only (`FARCASTER_BATCHING_ENABLED=false`): config loading fails without it. The channel's authorized signer key; signs every request |
+| `TAGCASTER_SUBMITTER_KEY` | Wallet that sends `applyTags` and pays gas. MVP default: the signer key |
+| `TAGCASTER_CHANNEL_ADDRESS` | The Tagcaster ETSChannel |
+| `TAGCASTER_MAX_TOTAL_FEE_WEI` | Fee ceiling signed into each request (default 1e16 = the channel's maxFeePerRequest). Covers tagging fees and target-data fees |
+| `TAGCASTER_REQUEST_DEADLINE_SECONDS` | Request deadline (default 600) |
+| `ENVIRONMENT` | `local` / `baseSepolia` / `staging` / `production` |
+| `ETS_CORE_ADDRESS`, `ETS_TOKEN_ADDRESS`, `ETS_TARGET_ADDRESS` | Override vendored Base Sepolia addresses |
+| `TAGCASTER_ENABLED` | Run the Farcaster listener |
+| `FARCASTER_BATCHING_ENABLED` | Run the direct submitter (`false`: casts are queued only) |
+| `TAGCASTER_DRY_RUN` | Sign and simulate each request; never broadcast |
+| `NEYNAR_API_KEY` | Neynar API for fid → address and username |
+| `FARCASTER_HUB_URL` | Farcaster hub endpoint |
+| `BATCH_MAX_CASTS` | Jobs claimed per submitter cycle (default: 20) |
+| `BATCH_POLL_MS` | Idle poll interval (default: 1000ms) |
+| `TAGCASTER_SKIP_HIDDEN_CASTS` | Write no record for a cast the Farcaster app does not show (default `true`; `false`: no check, no API calls) |
+| `TAGCASTER_HIDDEN_CAST_GRACE_SECONDS` | Job age from which the visibility check is final (default 600) |
+| `FARCASTER_APP_API_URL` | Farcaster app API for the visibility check (default `https://api.farcaster.xyz`) |
+
+### Viewer (web/) subgraph
+
+`SUBGRAPH_URL` is key-free. `SUBGRAPH_API_KEY` is required for, and sent only to, `https://gateway.thegraph.com` (as `Authorization: Bearer`); it is ignored for Studio or any other URL. Redirects are refused. See the README `web/` section and `web/.env.example`.
+
+### Database Config
+
+| Env Var | Default | Purpose |
+|---------|---------|---------|
+| `DB_HOST` | localhost | Tagcaster Postgres host |
+| `DB_PORT` | 5434 | Tagcaster Postgres port |
+| `DB_USER` | tagcaster | Postgres user |
+| `DB_PASSWORD` | — | Postgres password |
+| `DB_NAME` | tagcaster | Database name |
+
+### Signer and submitter
+
+- The signer must be an authorized signer on the channel's ChannelApiPolicyPlugin, and must not be a tagger: a request whose signer equals its tagger resolves to SELF, not ASSERTED.
+- The submitter must not be a router submitter on the channel, or `applyTags` resolves to ROUTER funding instead of SPONSORED.
+- Tagging fees and target-data fees come from the channel's ETH balance; gas comes from the submitter wallet.
+- The startup log prints both addresses: `[config] Tagcaster signer: 0x…; submitter: 0x…`. Keys are never printed.
+
+### Target data
+
+Each new record carries ETS Target Metadata v0 (`src/submitter/targetData.ts`, text rules in `src/utils/castText.ts`). No backfill.
+
+| Field | Value |
+|-------|-------|
+| `title` | `@username: <excerpt>`: cast text on one line, at most 100 characters (grapheme clusters), cut at a word boundary with `…`; the title is at most 256 UTF-8 bytes. Without cast text (a job queued before migration `0004` and resolved after it): `Cast by @username` |
+| `publishedAt` | Cast timestamp, `YYYY-MM-DDTHH:mm:ssZ`. Left out when the job has no timestamp (a job queued before migration `0004`) |
+| `contentType` | `application/vnd.farcaster.cast` |
+| `semanticType` | `https://schema.org/SocialMediaPosting` |
+
+- `description`, `image` and `language` are not written.
+- Sources: `tag_jobs.cast_text` (normalized text clipped to 101 characters, or 102 when the 101st is a space so the was-cut marker survives trimming; stored at ingest), `tag_jobs.cast_timestamp` (Unix seconds, stored at ingest), `tag_jobs.author_username` (from the Neynar response that resolves the address, stored with `tagger`, never looked up again). All three are nullable (migration `0004`).
+- Empty envelope (`targetDataVersion: 0`, `0x`; no observation, no target-data fee) when the job has no username (the account has none, or its tagger was resolved before `0004`) or the metadata fails the vendored v0 validator (logged as a warning, without the cast text). No data is made up. A job queued before `0004` and resolved after it has a username but no text or timestamp: `Cast by @username`, no `publishedAt`.
+- Logs never contain the cast text or the title.
+- Built once, before planning and signing. The signed request stores the bytes; a rebroadcast never rebuilds them. `clientRequestId` depends on the cast hashes only.
+- Fees: ETS charges `targetDataFee` per record with target data (0.0001 ETH on Base Sepolia) plus `taggingFee` per tag (0.0001 ETH). A one-tag cast costs 0.0002 ETH; before `tagcaster-u4g` it cost 0.0001 ETH. The channel balance drains faster, so the top-up timer deposits more often.
+- Planning (`planRequests` in `src/submitter/request.ts`) reads `taggingFee` and `targetDataFee` from ETS core and `maxFeePerRequestWei` from the policy plugin (cached 60 s with the policy). Each request's estimated protocol fee stays within the lower of `TAGCASTER_MAX_TOTAL_FEE_WEI` and `maxFeePerRequestWei`, and its target data within 16,384 bytes; a record that does not fit starts the next request. The estimate excludes channel plugin fees; the channel's onchain quote decides, and a fee-ceiling revert pauses the submitter. A record that alone is over the ceiling with target data, and within it without, is sent with the empty envelope (`dropUnaffordableTargetData`, before signing; warning logged). With the live limits (10 records, 50 tags per request) the largest request is 0.006 ETH, under the 0.01 ETH ceiling. One envelope is under 700 bytes (cap 2,048).
+
+### Cloud Deploy Note
+
+- `scripts/deploy-flyio.sh` requires `TAGCASTER_SIGNER_KEY`, `NEYNAR_API_KEY`, `ALCHEMY_API_KEY` and `TAGCASTER_CHANNEL_ADDRESS` (fly.toml turns the listener on), plus `TAGCASTER_SUBMITTER_KEY` when set. It stages them as Fly secrets through stdin and prints only sha256 fingerprints.
+- `--unset-obsolete-secrets` also stages `flyctl secrets unset` for whichever of `TAGCASTER_MNEMONIC`, `TEMPORAL_API_KEY`, `TEMPORAL_NAMESPACE`, `TEMPORAL_SERVER_URL` and `TAGCASTER_DRY_RUN` exist (names only). A `TAGCASTER_DRY_RUN` secret would override fly.toml's `[env]` value. Without the flag, the script stops before staging anything if a `TAGCASTER_DRY_RUN` secret exists, and warns by name about the other obsolete secrets.
+- `fly.toml` sets `TAGCASTER_DRY_RUN = 'false'`: staging broadcasts real `applyTags` on Base Sepolia (owner-approved, `tagcaster-ld6`). `'true'` signs and simulates only.
+- The app reads the database from `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` only; there is no `DATABASE_URL` support. The deploy script does not stage them. Set them as Fly secrets separately (`fly postgres attach` sets only `DATABASE_URL`). Before deploying, the script checks that `DB_HOST`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` exist as secret names and stops if any is missing. `DB_PORT` defaults to 5434.
+- `fly.toml` is the staging config. `deploy-flyio.sh production` refuses to run: there is no production config, and a production deploy needs owner approval and its own config.
+
+### Channel top-up
+
+Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of channel `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
+
+On the VPS a systemd user timer runs it every 10 minutes (`~/.config/systemd/user/tagcaster-topup.{service,timer}`, not in this repo):
+
+```bash
+journalctl --user -u tagcaster-topup.service -o cat -n 20   # recent runs
+systemctl --user disable --now tagcaster-topup.timer        # stop automatic top-ups
+```
+
+Owner-approved 2026-11-28 (`tagcaster-dw5`). Changing the threshold, amount, daily maximum or funder needs owner approval.
+
+### Migrations
+
+`drizzle/migrations` is the schema of record. `src/migrate.ts` applies it with drizzle-orm's node-postgres migrator (standard, no baseline), using the same `DB_*` settings as the app (`dbConnectionConfig()` in `src/db/index.ts`). The entry `src/migrate-cli.ts` exits non-zero on failure and prints the error chain (`.cause`, `AggregateError.errors`; name, code and message per level). On Fly it runs as `[deploy] release_command = 'node dist/migrate-cli.js'` before each release; a failure aborts the deploy and keeps the running version.
+
+Guard: if `public.tag_jobs` exists but `drizzle.__drizzle_migrations` does not, the schema came from `drizzle-kit push` / `scripts/db-push.ts`. The migrator refuses it, changes nothing, and exits non-zero. Point `DB_*` at an empty database; it migrates from `0000`. Do not run `pnpm db:push` against a shared database.
+
+## Monitoring Scripts
+
+```bash
+./scripts/monitoring/tc-metrics.sh        # Live Prometheus metrics (optional filter)
+./scripts/monitoring/tc-queue-depth.sh    # tag_jobs and signed_requests counts by status
+```
+
+## Submitter Flow
+
+1. **FarcasterListener** detects a cast with hashtags; **CastProcessor** enqueues it with its clipped text and timestamp (idempotent on cast hash).
+2. **DirectSubmitter** cycle (supervised):
+   - Drives every open signed request: wait on an in-flight tx, confirm if consumed, expire if provably dead, otherwise simulate and rebroadcast the same signed bytes.
+   - Claims PENDING jobs (not deferred ones), drops hidden casts (below), resolves taggers and usernames, builds each record's target data, plans one request per tagger within the channel's limits and the fee ceiling, signs, persists, broadcasts, waits for the receipt.
+3. A consumed request (receipt, `isRequestHashConsumed`, or a `RequestHashAlreadyConsumed` revert) marks its jobs CONFIRMED.
+
+### Hidden casts
+
+The Farcaster app does not show casts from some accounts. With `TAGCASTER_SKIP_HIDDEN_CASTS` on (default), the submitter checks each claimed cast before signing: `GET {FARCASTER_APP_API_URL}/v2/thread-casts?castHash=0x…` (`src/submitter/castVisibility.ts`; undocumented API, no key, 5 s timeout).
+
+| Result | Job younger than the grace period | At or past it |
+|--------|------|------|
+| `visible` (cast in the response) | Submitted | Submitted |
+| `hidden` ("Cast 0x… is not available", HTTP 404) | Deferred | `SKIPPED`, no record |
+| `unknown` (timeout, error, 429/5xx, empty result, other shape) | Deferred | Submitted (fail open) |
+
+- Grace period: `TAGCASTER_HIDDEN_CAST_GRACE_SECONDS` (default 600), counted from `tag_jobs.created_at`.
+- Deferred: `not_before` = now + the job's age clamped to 5–60 s (`HIDDEN_CAST_RECHECK_MIN_SECONDS`, `HIDDEN_CAST_RECHECK_MAX_SECONDS` in `src/submitter/index.ts`), capped at the end of the grace period. From age 0: rechecks at about 5, 10, 20, 40 and 80 s, then every 60 s. The job stays PENDING with no penalty; the claim query skips it until then.
+- `SKIPPED` jobs carry `last_error` = `skipped: cast is not shown in the Farcaster app`. They are final and are not failures.
+- A job in a signed request is never checked. A job that passed (visible, or fail open) gets `visibility_passed_at` and is not checked again, so a job waiting on tagger resolution does not call the API on every poll.
+- Job age is computed in SQL at the claim (`ClaimedJob.ageSeconds`). Do not derive it from `createdAt` in the process: `created_at` has no time zone.
+- Deferred jobs are PENDING: `ets_tc_jobs_oldest_pending_age_seconds` reads up to about the grace period on a healthy queue.
+
+## Quality of Service (QOS)
+
+### Supervisor and pauses
+
+- Funds and policy errors (InsufficientFunds, spend cap, API/funding/attribution mode off, signer not authorized, channel paused) and tagger-resolution outages pause the submitter. Jobs stay PENDING; retries back off from 5 s to 5 min.
+- A crashed cycle backs off the same way; `ets_tc_batcher_restarts_total` counts these.
+- `stop()` waits for the running cycle, so its claim is released before the database closes.
+
+### Health Endpoint
+
+`GET /health` (port 9092) returns submitter status:
+
+```json
+// Healthy (200)
+{"status": "ok", "batcher": {"running": true}}
+
+// Degraded (503) - submitter not running when enabled
+{"status": "degraded", "batcher": {"running": false}}
+```
+
+### Prometheus Metrics
+
+| Metric | Type | Description |
+|--------|------|-------------|
+| `ets_tc_batcher_running` | Gauge | 1 if the submitter is running |
+| `ets_tc_batcher_restarts_total` | Counter | Submitter cycles that failed and backed off |
+| `ets_tc_submitter_paused` | Gauge | 1 while paused on a funds, policy or resolution error |
+| `ets_tc_jobs_pending` | Gauge | PENDING jobs |
+| `ets_tc_jobs_submitted` | Gauge | SUBMITTED jobs |
+| `ets_tc_jobs_oldest_pending_age_seconds` | Gauge | Age of the oldest PENDING job |
+| `ets_tc_jobs_completed_total` | Counter | Jobs CONFIRMED |
+| `ets_tc_jobs_failed_final_total` | Counter | Jobs failed permanently |
+| `ets_tc_jobs_skipped_hidden_total` | Counter | Jobs ended SKIPPED: cast not shown in the Farcaster app (not failures) |
+| `ets_tc_cast_visibility_checks_total` | Counter | Visibility checks by `result` (`visible`, `hidden`, `unknown`) |
+| `ets_tc_cast_visibility_fail_open_total` | Counter | Jobs submitted past the grace period with visibility unknown |
+| `ets_tc_batches_submitted_total` | Counter | `applyTags` broadcasts |
+| `ets_tc_tx_confirmation_time_ms` | Histogram | Broadcast to receipt |
+| `ets_tc_tx_reverted_total` | Counter | Reverted receipts |
+| `ets_tc_metrics_stale` | Gauge | 1 if queue metrics polling is failing |
+
+### Dead-letter rules
+
+- Claims left by a killed cycle are released after 10 minutes.
+- Jobs held by an open signed request, live claims and unclaimed PENDING jobs are never dead-lettered.
+- A fid with no address fails its job once its first not_found is 24 h old; a resolution outage never counts.
+- A job deferred by the hidden-cast check is an unclaimed PENDING job (`not_before` set): never dead-lettered, never penalized.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---------|-------|
+| `TAGCASTER_SIGNER_KEY is required` | Export it (on ACFS: `with-secrets <surface> -- …`) |
+| `No contract addresses for environment` | Set `ENVIRONMENT=baseSepolia` or the `ETS_*_ADDRESS` overrides |
+| `ets_tc_submitter_paused` = 1 | Logs name the error: channel balance, spend cap, policy switches, signer authorization, or Neynar |
+| Records arrive about 10 minutes late; `ets_tc_cast_visibility_checks_total{result="unknown"}` rising | The Farcaster app API is failing or changed; jobs fail open after the grace period. `TAGCASTER_SKIP_HIDDEN_CASTS=false` turns the check off |
+| Postgres not ready | `DB_*` settings; default port 5434 |
+| `/health` 503 | Submitter not running; see `ets_tc_batcher_restarts_total` and logs |
+
+## Related Documentation
+
+- [Public Interface Spec](./SPEC.md) - HTTP endpoints, components, configuration
+- [ETS CLAUDE.md](https://github.com/ethereum-tag-service/ets/blob/main/CLAUDE.md) - ETS project context
+
+## Issue Tracker (bd)
+
+Tagcaster work is tracked with `bd` (beads), prefix `tagcaster` (IDs like `tagcaster-kuf`). Run `bd prime` for commands.
+
+- **Local-only.** `.beads/` is gitignored and the tracker has no Dolt remote. This repo is public: never commit `.beads/`, add a `sync:` block or Dolt remote, or run `bd dolt push`.
+- Beads moved from the ETS graph keep their old ID in `external_ref` and a "Moved from ets-…" note.
+
+### Cross-repo access
+
+ETS and Tagcaster each have their own embedded-Dolt tracker. To read or write the other one, set `BEADS_DIR` for that command:
+
+```bash
+# From the ETS checkout, against Tagcaster
+BEADS_DIR=/data/projects/tagcaster/.beads bd show tagcaster-kuf
+# From the Tagcaster checkout, against ETS
+BEADS_DIR=/data/projects/ets/.beads bd show ets-k5p9
+```
+
+- `bd where` prints the database a command will use.
+- bd reads `beads.role` from the git repo of the current directory. Run from the ETS checkout, it warns `beads.role not configured` on stderr; the command still runs.
+- A plain `bd dep add` cannot point at the other tracker (bd's `external:` refs need `external_projects` config, not set up here). Name the other bead's ID in a comment.

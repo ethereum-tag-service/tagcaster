@@ -1,0 +1,104 @@
+// SERVER-ONLY. Part of the subgraph data layer; do not import from client components.
+//
+// Query text and variable builders. Pure: no fetch, no env.
+
+import type { Cursor } from "./cursor";
+
+export const PAGE_SIZE = 20;
+
+/**
+ * Records scanned for top tags and the tagger count. The schema has a
+ * per-channel record counter (Channel.taggingRecordsPublished) but no
+ * per-channel tag or tagger counters, so those come from this window.
+ */
+export const WINDOW_SIZE = 1000;
+
+const RECORD_FIELDS = /* GraphQL */ `
+  id
+  txnHash
+  timestamp
+  target { targetURI }
+  tags { id machineName displayVersion }
+  tagger { id }
+`;
+
+export const FEED_QUERY = /* GraphQL */ `
+  query TagcasterFeed($where: TaggingRecord_filter!, $first: Int!) {
+    taggingRecords(first: $first, orderBy: timestamp, orderDirection: desc, where: $where) {
+      ${RECORD_FIELDS}
+    }
+  }
+`;
+
+export const TAG_QUERY = /* GraphQL */ `
+  query TagcasterTag($machineName: String!) {
+    tags(first: 1, where: { machineName: $machineName }) {
+      id
+      machineName
+      displayVersion
+    }
+  }
+`;
+
+export const WINDOW_QUERY = /* GraphQL */ `
+  query TagcasterWindow($channel: ID!, $channelRef: String!, $first: Int!) {
+    channel(id: $channel) {
+      taggingRecordsPublished
+    }
+    taggingRecords(
+      first: $first
+      orderBy: timestamp
+      orderDirection: desc
+      where: { channel: $channelRef }
+    ) {
+      tags { id machineName displayVersion }
+      tagger { id }
+    }
+  }
+`;
+
+/**
+ * Lowercase ASCII A-Z only. ETS machine names fold ASCII case (`__lower`) and
+ * keep every other character as written, so `toLowerCase()` would miss tags
+ * such as "Âmnhạc".
+ */
+export function foldAsciiCase(s: string): string {
+  return s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+}
+
+export type FeedFilter =
+  | { kind: "channel" }
+  | { kind: "tag"; machineName: string }
+  | { kind: "tagger"; address: string };
+
+/**
+ * `where` for a feed page. graph-node refuses an `or` next to column filters
+ * at the same level, so a cursor page wraps both in `and`.
+ */
+export function feedWhere(channel: string, filter: FeedFilter, cursor: Cursor | null): Record<string, unknown> {
+  const base: Record<string, unknown> = { channel: channel.toLowerCase() };
+  if (filter.kind === "tag") base.tags_ = { machineName: foldAsciiCase(filter.machineName) };
+  if (filter.kind === "tagger") base.tagger = filter.address.toLowerCase();
+  if (!cursor) return base;
+  return {
+    and: [
+      base,
+      {
+        or: [
+          { timestamp_lt: cursor.timestamp },
+          { timestamp: cursor.timestamp, id_lt: cursor.id },
+        ],
+      },
+    ],
+  };
+}
+
+/** One extra row tells us whether another page exists. */
+export function feedVariables(channel: string, filter: FeedFilter, cursor: Cursor | null) {
+  return { where: feedWhere(channel, filter, cursor), first: PAGE_SIZE + 1 };
+}
+
+export function windowVariables(channel: string) {
+  const id = channel.toLowerCase();
+  return { channel: id, channelRef: id, first: WINDOW_SIZE };
+}
