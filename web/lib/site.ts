@@ -4,11 +4,8 @@ export const SITE_TAGLINE = "Hashtags on Farcaster";
 export const SITE_DESCRIPTION =
   "Farcaster casts with hashtags, written by Tagcaster to the Ethereum Tag Service on Base Sepolia.";
 export const REPO_URL = "https://github.com/ethereum-tag-service/tagcaster";
-/**
- * The repo is private until the ETS launch; while false, the viewer hides every
- * GitHub link (they would 404). Set to true when the repo goes public.
- */
-export const REPO_PUBLIC: boolean = false;
+/** While false, the viewer hides every GitHub link. The repo is public. */
+export const REPO_PUBLIC: boolean = true;
 export const NEW_ISSUE_URL = `${REPO_URL}/issues/new/choose`;
 export const ETS_URL = "https://ets.xyz";
 export const FARCASTER_PROFILE_URL = "https://farcaster.xyz/tagcaster";
