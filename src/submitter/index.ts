@@ -19,6 +19,7 @@ import { redactSecrets } from "../utils/redact.js";
 import { createFallbackTransport } from "../utils/rpcTransport.js";
 import { type CastVisibilityChecker, FarcasterAppCastVisibility } from "./castVisibility.js";
 import { PolicyCache, createViemChainGateway } from "./chain.js";
+import { RPC_UNAUTHORIZED, rpcAuthStatus, rpcUnauthorizedMessage } from "./errors.js";
 import { NeynarTaggerResolver } from "./resolver.js";
 import { PostgresSubmitterStore } from "./store.js";
 import { DirectSubmitter } from "./submitter.js";
@@ -134,7 +135,9 @@ export function runSubmitterLoop(
         const result = await submitter.runCycle();
         if (result.kind === "paused") {
           metrics.submitterPaused.set(1);
-          recordCycleFailure(`paused: ${result.error.name}`);
+          recordCycleFailure(
+            result.error.name === RPC_UNAUTHORIZED ? result.error.message : `paused: ${result.error.name}`,
+          );
           logger.warn({ error: result.error.name, backoffMs }, "Submitter paused; retrying after backoff");
           await sleep(backoffMs);
           backoffMs = Math.min(backoffMs * 2, maxBackoff);
@@ -154,11 +157,24 @@ export function runSubmitterLoop(
         if (result.kind !== "progress") await sleep(options.pollIntervalMs);
       } catch (error) {
         metrics.batcherRestarts.inc();
-        recordCycleFailure(error instanceof Error ? error.message : String(error));
-        logger.error(
-          { error: error instanceof Error ? error.message : String(error), backoffMs, consecutiveFailures: _consecutiveFailures },
-          "Submitter cycle failed; retrying after backoff",
-        );
+        const detail = error instanceof Error ? error.message : String(error);
+        // Thrown outside a classified call (for example a policy read): name a rejected RPC key here too.
+        const authStatus = rpcAuthStatus(error);
+        if (authStatus) {
+          const summary = rpcUnauthorizedMessage(authStatus);
+          metrics.submitterPaused.set(1);
+          recordCycleFailure(summary);
+          logger.error(
+            { error: RPC_UNAUTHORIZED, detail, backoffMs, consecutiveFailures: _consecutiveFailures },
+            `${summary}. Nothing is written until then; retrying after backoff`,
+          );
+        } else {
+          recordCycleFailure(detail);
+          logger.error(
+            { error: detail, backoffMs, consecutiveFailures: _consecutiveFailures },
+            "Submitter cycle failed; retrying after backoff",
+          );
+        }
         await sleep(backoffMs);
         backoffMs = Math.min(backoffMs * 2, maxBackoff);
       }

@@ -1,8 +1,9 @@
-import { http, getAddress } from "viem";
+import { http, HttpRequestError, getAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { baseSepolia } from "viem/chains";
 import { describe, expect, it } from "vitest";
 import { DryRunBroadcastError, createViemChainGateway } from "../chain.js";
+import { classifyError } from "../errors.js";
 import { type SubmitterHealth, getSubmitterHealth, runSubmitterLoop } from "../index.js";
 import type { CycleResult } from "../submitter.js";
 
@@ -130,6 +131,41 @@ describe("runSubmitterLoop (health: a failing submitter is visible)", () => {
     expect(seen[2].lastError).toBe("paused: InsufficientFunds");
     expect(seen[3].lastError).toBe("call to https://base-sepolia.g.alchemy.com/v2/[redacted] failed");
     expect(after).toMatchObject({ consecutiveFailures: 0, stalled: false, lastError: null });
+  });
+});
+
+describe("runSubmitterLoop (health: a rejected RPC key is named)", () => {
+  it("sets lastError to the fixed instruction, whether the cycle throws or pauses", async () => {
+    const fakeKey = "testAlchemyKey_0123456789abcdefXYZ";
+    const rejected = new HttpRequestError({ url: `https://base-sepolia.g.alchemy.com/v2/${fakeKey}`, status: 401 });
+    const steps: Array<() => CycleResult> = [
+      () => {
+        throw rejected; // as from a policy read at the start of a cycle
+      },
+      () => ({ kind: "paused", error: classifyError(rejected) }), // as from a simulate or broadcast
+    ];
+    const seen: SubmitterHealth[] = [];
+    const done = deferred();
+    let cycle = 0;
+    const handle = runSubmitterLoop(
+      {
+        runCycle: async () => {
+          seen.push(getSubmitterHealth());
+          const step = steps[cycle++];
+          if (step) return step();
+          done.resolve();
+          return { kind: "idle" };
+        },
+      },
+      { pollIntervalMs: 600_000, pauseBackoffInitialMs: 1 },
+    );
+    await done.promise;
+    await handle.stop();
+
+    const expected = "RPC key rejected (HTTP 401); redeploy to restage secrets";
+    expect(seen[1].lastError).toBe(expected);
+    expect(seen[2].lastError).toBe(expected);
+    expect(seen[2].consecutiveFailures).toBe(2);
   });
 });
 

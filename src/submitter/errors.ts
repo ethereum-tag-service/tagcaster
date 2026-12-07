@@ -14,9 +14,19 @@
  *   penalty: a lone job fails, jobs from a multi-record request retry alone.
  *   Unknown or unlisted reverts pause instead.
  * - transient: no revert data (RPC error, timeout). Nothing is known; retry.
+ *
+ * An RPC provider answering 401 or 403 is a pause named RpcUnauthorized: the
+ * API key is rejected and nothing works until a redeploy restages it.
  */
 
-import { BaseError, ContractFunctionRevertedError, type Hex, InsufficientFundsError, decodeErrorResult } from "viem";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  type Hex,
+  HttpRequestError,
+  InsufficientFundsError,
+  decodeErrorResult,
+} from "viem";
 import { revertErrorAbi } from "./abi.js";
 
 export type RevertClass = "consumed" | "pause" | "stale" | "limits" | "expired" | "request" | "transient";
@@ -104,12 +114,34 @@ function decodeRaw(raw: Hex): string | undefined {
   }
 }
 
+/** Pause name for an RPC provider that rejects the API key. */
+export const RPC_UNAUTHORIZED = "RpcUnauthorized";
+
+/**
+ * 401 or 403 when the RPC provider refused the request as unauthenticated or
+ * forbidden: the API key is wrong, rotated or revoked. null otherwise.
+ */
+export function rpcAuthStatus(error: unknown): 401 | 403 | null {
+  if (!(error instanceof BaseError)) return null;
+  const http = error.walk((e) => e instanceof HttpRequestError && (e.status === 401 || e.status === 403));
+  return http instanceof HttpRequestError ? (http.status as 401 | 403) : null;
+}
+
+/** What to tell the operator. Fixed text: it never carries the URL or the key. */
+export function rpcUnauthorizedMessage(status: 401 | 403): string {
+  return `RPC key rejected (HTTP ${status}); redeploy to restage secrets`;
+}
+
 /**
  * Classify an error thrown by viem from simulateContract, writeContract or
  * a receipt wait.
  */
 export function classifyError(error: unknown): ClassifiedError {
   const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+
+  // The provider rejects the key: every call fails until a redeploy. Pause, never "transient".
+  const authStatus = rpcAuthStatus(error);
+  if (authStatus) return { kind: "pause", name: RPC_UNAUTHORIZED, message: rpcUnauthorizedMessage(authStatus) };
 
   if (error instanceof BaseError) {
     // The submitter wallet cannot pay gas. Every request is blocked, so pause.
