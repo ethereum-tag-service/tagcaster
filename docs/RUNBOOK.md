@@ -109,6 +109,7 @@ systemctl --user disable --now tagcaster-topup.timer        # stop automatic top
 | Insufficient funds | Check the channel balance and the top-up runs (above) |
 | Spend cap or fee ceiling | The channel policy's caps; owner decision |
 | Signer not authorized | The signer was removed or expired on the policy plugin: see Rotate the signer |
+| `RpcUnauthorized`: RPC key rejected (HTTP 401 or 403) | The RPC provider refuses the API key Fly holds, usually after a rotation. Redeploy (see Deploy): the script restages the key from the environment |
 | API, funding or attribution mode off; channel paused | Channel policy settings; owner decision |
 | Tagger resolution (Neynar) | Check the Neynar API key and Neynar's status; it resumes by itself |
 

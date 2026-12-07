@@ -3,12 +3,13 @@ import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
   type Hex,
+  HttpRequestError,
   InsufficientFundsError,
   encodeErrorResult,
 } from "viem";
 import { describe, expect, it } from "vitest";
 import { etsChannelAbi, revertErrorAbi } from "../abi.js";
-import { type RevertClass, classifyError } from "../errors.js";
+import { RPC_UNAUTHORIZED, type RevertClass, classifyError, rpcAuthStatus } from "../errors.js";
 
 const CHANNEL = "0x1111111111111111111111111111111111111111";
 const SIGNER = "0x2222222222222222222222222222222222222222";
@@ -100,5 +101,39 @@ describe("classifyError", () => {
 
   it("maps errors without revert data to transient", () => {
     expect(classifyError(new Error("fetch failed")).kind).toBe("transient");
+  });
+});
+
+describe("a rejected RPC key", () => {
+  const FAKE_KEY = "testAlchemyKey_0123456789abcdefXYZ";
+  const URL = `https://base-sepolia.g.alchemy.com/v2/${FAKE_KEY}`;
+  const http = (status: number) => new HttpRequestError({ url: URL, status, body: { method: "eth_call" }, details: "Must be authenticated!" });
+  /** As viem throws it from readContract: the HTTP error wrapped in the contract-call error. */
+  const wrapped = (status: number) =>
+    new ContractFunctionExecutionError(http(status), { abi: etsChannelAbi, functionName: "applyTags", args: [] });
+
+  it("finds 401 and 403 at any depth, and nothing else", () => {
+    expect(rpcAuthStatus(http(401))).toBe(401);
+    expect(rpcAuthStatus(wrapped(403))).toBe(403);
+    expect(rpcAuthStatus(wrapped(429))).toBeNull();
+    expect(rpcAuthStatus(http(500))).toBeNull();
+    expect(rpcAuthStatus(new Error("401"))).toBeNull();
+    expect(rpcAuthStatus(revert("RequestHashAlreadyConsumed", [CHANNEL, HASH]))).toBeNull();
+  });
+
+  it("classifies it as the RpcUnauthorized pause with a fixed message that carries no URL or key", () => {
+    const classified = classifyError(wrapped(401));
+    expect(classified).toEqual({
+      kind: "pause",
+      name: RPC_UNAUTHORIZED,
+      message: "RPC key rejected (HTTP 401); redeploy to restage secrets",
+    });
+    expect(JSON.stringify(classified)).not.toContain(FAKE_KEY);
+    expect(JSON.stringify(classified)).not.toContain("alchemy");
+  });
+
+  it("leaves other HTTP failures transient", () => {
+    expect(classifyError(wrapped(429)).kind).toBe("transient");
+    expect(classifyError(http(503)).kind).toBe("transient");
   });
 });

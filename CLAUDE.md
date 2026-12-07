@@ -267,6 +267,7 @@ The Farcaster app does not show casts from some accounts. With `TAGCASTER_SKIP_H
 | `TAGCASTER_SIGNER_KEY is required` | Export it (on ACFS: `with-secrets <surface> -- …`) |
 | `No contract addresses for environment` | Set `ENVIRONMENT=baseSepolia` or the `ETS_*_ADDRESS` overrides |
 | `ets_tc_submitter_paused` = 1 | Logs name the error: channel balance, spend cap, policy switches, signer authorization, or Neynar |
+| Log or `/health` `lastError`: `RPC key rejected (HTTP 401); redeploy to restage secrets` | The RPC provider refuses the API key (pause `RpcUnauthorized`, `src/submitter/errors.ts`), usually after a key rotation. Redeploy with `scripts/deploy-flyio.sh` |
 | Records arrive about 10 minutes late; `ets_tc_cast_visibility_checks_total{result="unknown"}` rising | The Farcaster app API is failing or changed; jobs fail open after the grace period. `TAGCASTER_SKIP_HIDDEN_CASTS=false` turns the check off |
 | Postgres not ready | `DB_*` settings; default port 5434 |
 | `/health` 503 | Submitter not running; see `ets_tc_batcher_restarts_total` and logs |
