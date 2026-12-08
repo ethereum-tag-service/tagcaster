@@ -59,7 +59,7 @@ export default async function TaggerPage({ params, searchParams }: Props) {
 }
 
 async function TaggerContent({ address, cursor }: { address: string; cursor: string | undefined }) {
-  const feed = await loadFeed("tagger feed", () => getTaggerFeed(address, { cursor }));
+  const feed = await loadFeed("tagger feed", (refill) => getTaggerFeed(address, { cursor: refill ?? cursor }));
   const author = feed.ok ? profileFromCards(feed.value.cards) : null;
   return (
     <>
