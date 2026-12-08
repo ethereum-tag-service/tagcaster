@@ -43,7 +43,7 @@ export default function AboutPage() {
         <h2>Records and casts</h2>
         <p>
           Tagging records are stored onchain. Casts can be deleted on Farcaster. When a cast is deleted, its record
-          stays and the viewer shows the record without the cast. New records store a short excerpt of the cast text,
+          stays onchain and the viewer leaves it out of its feeds. New records store a short excerpt of the cast text,
           and the excerpt stays onchain even if the cast is deleted.
         </p>
 

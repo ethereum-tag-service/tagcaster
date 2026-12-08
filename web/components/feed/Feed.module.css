@@ -49,6 +49,13 @@
   text-align: center;
 }
 
+.note {
+  margin: 12px 0 0;
+  color: var(--tc-muted-strong);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
 .error {
   background: var(--tc-unavailable-bg);
 }

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EMPTY_COPY, Feed, FeedSkeleton, NO_OLDER_COPY, SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
+import { EMPTY_COPY, Feed, FeedSkeleton, NO_OLDER_COPY, SUBGRAPH_ERROR_COPY, hiddenDeletedCopy } from "@/components/feed/Feed";
 import type { FeedCard } from "@/lib/view/types";
 
 const card: FeedCard = {
@@ -50,6 +50,26 @@ describe("Feed", () => {
     expect(html).toContain('href="?cursor=abc_-1"');
     expect(html).toContain("Load older casts");
     expect(html).not.toContain("Newest casts");
+  });
+
+  it("notes records left out because their cast was deleted, under the list", () => {
+    const html = render(
+      <Feed feed={{ ok: true, value: { cards: [card], nextCursor: null, hiddenDeleted: 3 } }} older={false} newestHref="/" />,
+    );
+    expect(html).toContain("<ol");
+    expect(html).toContain(hiddenDeletedCopy(3));
+    expect(render(<Feed feed={{ ok: true, value: { cards: [card], nextCursor: null, hiddenDeleted: 0 } }} older={false} newestHref="/" />)).not.toContain(
+      "not shown",
+    );
+  });
+
+  it("says so, with the older link, when every record on the page is left out", () => {
+    const html = render(
+      <Feed feed={{ ok: true, value: { cards: [], nextCursor: "abc", hiddenDeleted: 1 } }} older={false} newestHref="/" />,
+    );
+    expect(html).toContain(hiddenDeletedCopy(1));
+    expect(html).not.toContain(EMPTY_COPY);
+    expect(html).toContain("Load older casts");
   });
 
   it("has no load-older link on the last page", () => {

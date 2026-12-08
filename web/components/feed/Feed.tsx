@@ -7,6 +7,13 @@ export const SUBGRAPH_ERROR_COPY = "Couldn't load records from the ETS subgraph 
 export const EMPTY_COPY = "No records yet.";
 export const NO_OLDER_COPY = "No older records.";
 
+/** Shown when records on the page are left out because their cast was deleted. */
+export function hiddenDeletedCopy(count: number): string {
+  return count === 1
+    ? "1 record on this page is not shown: its cast was deleted on Farcaster."
+    : `${count} records on this page are not shown: their casts were deleted on Farcaster.`;
+}
+
 type FeedProps = {
   feed: Loaded<FeedView>;
   /** True on a page reached by cursor. */
@@ -25,11 +32,11 @@ export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY }: FeedPr
       </p>
     );
   }
-  const { cards, nextCursor } = feed.value;
+  const { cards, nextCursor, hiddenDeleted = 0 } = feed.value;
   return (
     <>
       {cards.length === 0 ? (
-        <p className={styles.state}>{older ? NO_OLDER_COPY : emptyCopy}</p>
+        <p className={styles.state}>{hiddenDeleted > 0 ? hiddenDeletedCopy(hiddenDeleted) : older ? NO_OLDER_COPY : emptyCopy}</p>
       ) : (
         <ol className={styles.list}>
           {cards.map(({ key, props }) => (
@@ -39,6 +46,7 @@ export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY }: FeedPr
           ))}
         </ol>
       )}
+      {cards.length > 0 && hiddenDeleted > 0 ? <p className={styles.note}>{hiddenDeletedCopy(hiddenDeleted)}</p> : null}
       {nextCursor || older ? (
         <nav className={styles.more} aria-label="Pages">
           {older ? (

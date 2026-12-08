@@ -105,6 +105,27 @@ describe("loadFeed", () => {
     }
   });
 
+  it("leaves out records whose cast was deleted, counts them, and keeps the cursor", async () => {
+    const GONE = "0x7c883be8c1a4e7dd475e1580eedcfb981f5865d1";
+    const FAILED = "0x42f63af1c1a4e7dd475e1580eedcfb981f5865d1";
+    mocks.getCasts.mockResolvedValue(
+      new Map([
+        [GONE, { status: "not_found" }],
+        [FAILED, { status: "unavailable" }],
+      ]),
+    );
+    const result = await loadFeed("t", async () => ({
+      records: [record("1", GONE), record("2", FAILED), record("3", GONE.toUpperCase().replace("0X", "0x"))],
+      nextCursor: "abc",
+    }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.cards.map((c) => c.key)).toEqual(["2"]);
+    expect(result.value.cards[0].props.cast).toEqual({ state: "unavailable", reason: "fetch_failed" });
+    expect(result.value.hiddenDeleted).toBe(2);
+    expect(result.value.nextCursor).toBe("abc");
+  });
+
   it("hydrates found casts and skips getCasts for a page with no cast hashes", async () => {
     const empty = await loadFeed("t", async () => ({ records: [record("1", null)], nextCursor: null }));
     expect(mocks.getCasts).not.toHaveBeenCalled();

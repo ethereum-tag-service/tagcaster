@@ -8,7 +8,7 @@ import { getCasts } from "@/lib/casts";
 import type { CastResult } from "@/lib/casts/types";
 import { etscanBase } from "@/lib/links";
 import { SubgraphError, type FeedPage } from "@/lib/subgraph";
-import { recordToCard } from "./record-to-card";
+import { castResultFor, recordToCard } from "./record-to-card";
 import type { FeedView, Loaded } from "./types";
 
 export type { FeedCard, FeedView, Loaded } from "./types";
@@ -26,7 +26,7 @@ export async function loadSubgraph<T>(label: string, read: () => Promise<T>): Pr
   }
 }
 
-/** A feed page with its casts hydrated. Hydration failure leaves cards onchain-only. */
+/** A feed page with its casts hydrated and deleted casts left out. Hydration failure leaves cards onchain-only. */
 export async function loadFeed(label: string, read: () => Promise<FeedPage>): Promise<Loaded<FeedView>> {
   const page = await loadSubgraph(label, read);
   if (!page.ok) return page;
@@ -41,11 +41,15 @@ export async function loadFeed(label: string, read: () => Promise<FeedPage>): Pr
     }
   }
   const base = etscanBase();
+  // A cast Neynar reports as gone (deleted by its author) is left out of the feed. The record stays onchain.
+  // A failed lookup is not a deletion: those cards stay, onchain-only.
+  const shown = records.filter((r) => castResultFor(r, casts)?.status !== "not_found");
   return {
     ok: true,
     value: {
-      cards: records.map((r) => ({ key: r.id, props: recordToCard(r, casts, base) })),
+      cards: shown.map((r) => ({ key: r.id, props: recordToCard(r, casts, base) })),
       nextCursor,
+      hiddenDeleted: records.length - shown.length,
     },
   };
 }
