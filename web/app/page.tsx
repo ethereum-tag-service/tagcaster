@@ -71,7 +71,7 @@ export default async function FeedPage({ searchParams }: Props) {
 }
 
 async function FeedSection({ cursor }: { cursor: string | undefined }) {
-  const feed = await loadFeed("feed", () => getFeed({ cursor }));
+  const feed = await loadFeed("feed", (refill) => getFeed({ cursor: refill ?? cursor }));
   return <Feed feed={feed} older={Boolean(cursor)} newestHref="/" />;
 }
 

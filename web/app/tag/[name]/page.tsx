@@ -99,7 +99,7 @@ async function TagFeed({
   failed: boolean;
 }) {
   // The tag lookup already failed: show the outage without a second wait.
-  const feed = failed ? ({ ok: false } as const) : await loadFeed("tag feed", () => getTagFeed(name, { cursor }));
+  const feed = failed ? ({ ok: false } as const) : await loadFeed("tag feed", (refill) => getTagFeed(name, { cursor: refill ?? cursor }));
   return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} />;
 }
 
