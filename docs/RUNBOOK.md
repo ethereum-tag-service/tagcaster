@@ -78,7 +78,17 @@ flyctl machine start <machine-id> -a tagcaster-processor-staging
 ./scripts/deploy-flyio.sh staging --remote
 ```
 
-Needs `TAGCASTER_SIGNER_KEY`, `NEYNAR_API_KEY`, `ALCHEMY_API_KEY` and `TAGCASTER_CHANNEL_ADDRESS` in the environment. Migrations run before the new version starts; a failed migration keeps the running version. Merging to `main` does not deploy the processor. After a deploy, check the startup log line `Direct submitter configured` (`dryRun`, signer, submitter) and run the daily check.
+Needs `TAGCASTER_SIGNER_KEY`, `NEYNAR_API_KEY`, `ALCHEMY_API_KEY` and `TAGCASTER_CHANNEL_ADDRESS` in the environment.
+
+The live instance has an Alchemy key of its own (since 2026-12-15), stored as `TAGCASTER_ALCHEMY_API_KEY`, so rotating another service's key does not stop it. The script and the processor read `ALCHEMY_API_KEY`; map the name when deploying:
+
+```bash
+ALCHEMY_API_KEY="$TAGCASTER_ALCHEMY_API_KEY" ./scripts/deploy-flyio.sh staging --remote
+```
+
+The script prints a sha256 fingerprint of each secret it stages: check the Alchemy one is the Tagcaster key. Rotating this key still needs a redeploy.
+
+Migrations run before the new version starts; a failed migration keeps the running version. Merging to `main` does not deploy the processor. After a deploy, check the startup log line `Direct submitter configured` (`dryRun`, signer, submitter) and run the daily check.
 
 ## Balances
 
