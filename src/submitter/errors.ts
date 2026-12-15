@@ -25,6 +25,7 @@ import {
   type Hex,
   HttpRequestError,
   InsufficientFundsError,
+  RpcRequestError,
   decodeErrorResult,
 } from "viem";
 import { revertErrorAbi } from "./abi.js";
@@ -120,11 +121,24 @@ export const RPC_UNAUTHORIZED = "RpcUnauthorized";
 /**
  * 401 or 403 when the RPC provider refused the request as unauthenticated or
  * forbidden: the API key is wrong, rotated or revoked. null otherwise.
+ *
+ * viem carries the HTTP status on two classes, depending on the response body:
+ * HttpRequestError when the body is not a JSON-RPC error, and RpcRequestError
+ * when it is. Alchemy answers a rejected key with HTTP 401 and the JSON-RPC
+ * error -32600 "Must be authenticated!", so it arrives as RpcRequestError
+ * (under InvalidRequestRpcError, "JSON is not a valid request object.").
  */
 export function rpcAuthStatus(error: unknown): 401 | 403 | null {
   if (!(error instanceof BaseError)) return null;
-  const http = error.walk((e) => e instanceof HttpRequestError && (e.status === 401 || e.status === 403));
-  return http instanceof HttpRequestError ? (http.status as 401 | 403) : null;
+  const rejected = (status: unknown): status is 401 | 403 => status === 401 || status === 403;
+  const found = error.walk(
+    (e) => (e instanceof HttpRequestError || e instanceof RpcRequestError) && rejected(e.status),
+  );
+  return found instanceof HttpRequestError || found instanceof RpcRequestError
+    ? rejected(found.status)
+      ? found.status
+      : null
+    : null;
 }
 
 /** What to tell the operator. Fixed text: it never carries the URL or the key. */
