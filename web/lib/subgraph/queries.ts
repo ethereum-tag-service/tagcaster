@@ -54,6 +54,9 @@ export const WINDOW_QUERY = /* GraphQL */ `
       tags { id machineName displayVersion }
       tagger { id }
     }
+    firstRecord: taggingRecords(first: 1, orderBy: timestamp, orderDirection: asc, where: { channel: $channelRef }) {
+      timestamp
+    }
   }
 `;
 

@@ -2,17 +2,20 @@ import { describe, expect, it } from "vitest";
 import { exactTagCount, plural, totalsLine, windowNote } from "@/lib/view/totals";
 
 describe("totalsLine", () => {
-  it("states the all-time count of casts, and no tagger count", () => {
-    expect(totalsLine({ recordCount: 122, taggers: { windowSize: 122, complete: true, count: 49 } })).toBe(
-      "122 casts with tags",
-    );
-    expect(totalsLine({ recordCount: 4321, taggers: { windowSize: 1000, complete: false, count: 49 } })).toBe(
-      "4,321 casts with tags",
-    );
+  const FIRST = 1795828745; // 2026-11-28T01:19:05Z
+  const taggers = { windowSize: 1000, complete: false, count: 49 };
+
+  it("states the all-time count of casts and the UTC date of the first record, and no tagger count", () => {
+    expect(totalsLine({ recordCount: 4321, firstRecordAt: FIRST, taggers })).toBe("4,321 casts with tags since 28 Nov 2026");
+    // 23:59:59 UTC stays on that UTC day whatever the runtime's zone.
+    expect(totalsLine({ recordCount: 2, firstRecordAt: 1795910399, taggers })).toBe("2 casts with tags since 28 Nov 2026");
+  });
+  it("leaves the date out when it is unknown or there are no records", () => {
+    expect(totalsLine({ recordCount: 122, firstRecordAt: null, taggers })).toBe("122 casts with tags");
+    expect(totalsLine({ recordCount: 0, firstRecordAt: FIRST, taggers })).toBe("0 casts with tags");
   });
   it("uses the singular for one", () => {
-    expect(totalsLine({ recordCount: 1, taggers: { windowSize: 1, complete: true, count: 1 } })).toBe("1 cast with tags");
-    expect(totalsLine({ recordCount: 0, taggers: { windowSize: 0, complete: true, count: 0 } })).toBe("0 casts with tags");
+    expect(totalsLine({ recordCount: 1, firstRecordAt: FIRST, taggers })).toBe("1 cast with tags since 28 Nov 2026");
   });
 });
 

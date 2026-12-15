@@ -7,7 +7,12 @@ export function formatUtc(date: Date): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}, ${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())} UTC`;
 }
 
-const validDate = (date: Date): Date | null => (Number.isNaN(date.getTime()) ? null : date);
+/** "28 Nov 2026": the UTC date alone. */
+export function formatUtcDate(date: Date): string {
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+const validDate =(date: Date): Date | null => (Number.isNaN(date.getTime()) ? null : date);
 
 /**
  * Parses an ISO timestamp; null when invalid. A date-time with no `Z` or

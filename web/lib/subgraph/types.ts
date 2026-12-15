@@ -48,6 +48,8 @@ export type TopTags = RecentWindow & { tags: TopTag[] };
 export type Totals = {
   /** All-time tagging records on the channel (Channel.taggingRecordsPublished). */
   recordCount: number;
+  /** Unix seconds of the channel's first record; null when there is none or it is unreadable. */
+  firstRecordAt: number | null;
   /** Distinct taggers in the recent window (no per-channel tagger counter exists). */
   taggers: RecentWindow & { count: number };
 };

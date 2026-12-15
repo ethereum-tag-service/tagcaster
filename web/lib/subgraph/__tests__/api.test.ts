@@ -325,16 +325,29 @@ describe("getTopTags / getTotals", () => {
   });
 
   it("takes the record count from the channel counter and taggers from the window", async () => {
-    mockFetch(json({ data: windowData }));
+    mockFetch(json({ data: { ...windowData, firstRecord: [{ timestamp: "1795828745" }] } }));
     expect(await getTotals()).toEqual({
       recordCount: 5,
+      firstRecordAt: 1795828745,
       taggers: { count: 3, windowSize: 5, complete: true },
     });
+    expect(body().query).toContain("firstRecord: taggingRecords(first: 1, orderBy: timestamp, orderDirection: asc");
+  });
+
+  it("leaves the first-record time null when it is missing or malformed, without failing", async () => {
+    for (const firstRecord of [undefined, null, [], [{ timestamp: "abc" }], [{ timestamp: "0" }]]) {
+      mockFetch(json({ data: { ...windowData, firstRecord } }));
+      expect(await getTotals()).toMatchObject({ recordCount: 5, firstRecordAt: null });
+    }
   });
 
   it("reports zero for a channel the subgraph has not indexed", async () => {
     mockFetch(json({ data: { channel: null, taggingRecords: [] } }));
-    expect(await getTotals()).toEqual({ recordCount: 0, taggers: { count: 0, windowSize: 0, complete: true } });
+    expect(await getTotals()).toEqual({
+      recordCount: 0,
+      firstRecordAt: null,
+      taggers: { count: 0, windowSize: 0, complete: true },
+    });
   });
 
   it("errors on a malformed counter instead of inventing a count", async () => {
