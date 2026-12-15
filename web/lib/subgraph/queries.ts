@@ -51,6 +51,7 @@ export const WINDOW_QUERY = /* GraphQL */ `
       orderDirection: desc
       where: { channel: $channelRef }
     ) {
+      timestamp
       tags { id machineName displayVersion }
       tagger { id }
     }

@@ -9,7 +9,7 @@ import { hashtag } from "@/lib/view/format";
 import { loadFeed, loadSubgraph } from "@/lib/view/load";
 import { cursorParam } from "@/lib/view/params";
 import { tagHref } from "@/lib/view/record-to-card";
-import { totalsLine, windowNote } from "@/lib/view/totals";
+import { totalsStats, windowNote } from "@/lib/view/totals";
 import styles from "./page.module.css";
 
 // Rendered per request so a subgraph outage cannot fail `next build`.
@@ -79,7 +79,23 @@ async function TotalsLine() {
   const totals = await loadSubgraph("totals", getTotals);
   // Without totals the card still reads correctly; the outage shows in the feed.
   if (!totals.ok) return null;
-  return <p className={styles.totals}>{totalsLine(totals.value)}</p>;
+  const { last24h, allTime } = totalsStats(totals.value);
+  return (
+    <section className={styles.totals} aria-labelledby="totals-title">
+      <h3 id="totals-title" className={styles.totalsTitle}>
+        Casts with tags
+      </h3>
+      <dl className={styles.stats}>
+        {[last24h, allTime].map((stat) => (
+          <div key={stat.label} className={styles.stat}>
+            <dt className={styles.statLabel}>{stat.label}</dt>
+            <dd className={styles.statValue}>{stat.value}</dd>
+            {stat.detail ? <dd className={styles.statDetail}>{stat.detail}</dd> : null}
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
 }
 
 async function TopTags() {

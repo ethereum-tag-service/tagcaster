@@ -50,6 +50,11 @@ export type Totals = {
   recordCount: number;
   /** Unix seconds of the channel's first record; null when there is none or it is unreadable. */
   firstRecordAt: number | null;
+  /**
+   * Records in the 24 hours before the call, counted in the recent window.
+   * `atLeast`: the window was full and every record in it was that recent, so the true count may be higher.
+   */
+  last24h: { count: number; atLeast: boolean };
   /** Distinct taggers in the recent window (no per-channel tagger counter exists). */
   taggers: RecentWindow & { count: number };
 };
@@ -64,4 +69,4 @@ export type RawRecord = {
   tags: RawTag[] | null;
   tagger: { id: string } | null;
 };
-export type RawWindowRecord = { tags: RawTag[] | null; tagger: { id: string } | null };
+export type RawWindowRecord = { timestamp?: string; tags: RawTag[] | null; tagger: { id: string } | null };

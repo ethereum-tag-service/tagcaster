@@ -1,21 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { exactTagCount, plural, totalsLine, windowNote } from "@/lib/view/totals";
+import { exactTagCount, plural, totalsStats, windowNote } from "@/lib/view/totals";
 
-describe("totalsLine", () => {
+describe("totalsStats", () => {
   const FIRST = 1795828745; // 2026-11-28T01:19:05Z
   const taggers = { windowSize: 1000, complete: false, count: 49 };
+  const day = { count: 143, atLeast: false };
 
-  it("states the all-time count of casts and the UTC date of the first record, and no tagger count", () => {
-    expect(totalsLine({ recordCount: 4321, firstRecordAt: FIRST, taggers })).toBe("4,321 casts with tags since 28 Nov 2026");
+  it("gives the last 24 hours and the all-time count with the UTC date of the first record", () => {
+    expect(totalsStats({ recordCount: 4321, firstRecordAt: FIRST, last24h: day, taggers })).toEqual({
+      last24h: { value: "143", label: "Last 24 hours", detail: null },
+      allTime: { value: "4,321", label: "All time", detail: "since 28 Nov 2026" },
+    });
     // 23:59:59 UTC stays on that UTC day whatever the runtime's zone.
-    expect(totalsLine({ recordCount: 2, firstRecordAt: 1795910399, taggers })).toBe("2 casts with tags since 28 Nov 2026");
+    expect(totalsStats({ recordCount: 2, firstRecordAt: 1795910399, last24h: day, taggers }).allTime.detail).toBe(
+      "since 28 Nov 2026",
+    );
+  });
+  it("marks a 24-hour count that filled the window as a lower bound", () => {
+    expect(totalsStats({ recordCount: 9000, firstRecordAt: FIRST, last24h: { count: 1000, atLeast: true }, taggers }).last24h.value).toBe(
+      "1,000+",
+    );
   });
   it("leaves the date out when it is unknown or there are no records", () => {
-    expect(totalsLine({ recordCount: 122, firstRecordAt: null, taggers })).toBe("122 casts with tags");
-    expect(totalsLine({ recordCount: 0, firstRecordAt: FIRST, taggers })).toBe("0 casts with tags");
-  });
-  it("uses the singular for one", () => {
-    expect(totalsLine({ recordCount: 1, firstRecordAt: FIRST, taggers })).toBe("1 cast with tags since 28 Nov 2026");
+    expect(totalsStats({ recordCount: 122, firstRecordAt: null, last24h: day, taggers }).allTime.detail).toBeNull();
+    const empty = totalsStats({ recordCount: 0, firstRecordAt: FIRST, last24h: { count: 0, atLeast: false }, taggers });
+    expect(empty.allTime).toEqual({ value: "0", label: "All time", detail: null });
+    expect(empty.last24h.value).toBe("0");
   });
 });
 
