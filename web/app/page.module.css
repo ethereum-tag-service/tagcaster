@@ -45,8 +45,56 @@
 
 .totals {
   margin: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--tc-border);
+}
+
+.totalsTitle {
+  margin: 0 0 8px;
   font-family: var(--tc-font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tc-muted);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 0;
+}
+
+/* dt (label) must precede dd (number) in the markup; `order` shows the number first. */
+.stat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.statLabel {
+  order: 1;
   font-size: 12px;
+  color: var(--tc-muted-strong);
+}
+
+.statValue {
+  order: 0;
+  margin: 0;
+  font-family: var(--tc-font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--tc-text);
+}
+
+.statDetail {
+  order: 2;
+  margin: 0;
+  font-family: var(--tc-font-mono);
+  font-size: 11px;
   color: var(--tc-muted);
 }
 

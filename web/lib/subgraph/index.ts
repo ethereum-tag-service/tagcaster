@@ -105,12 +105,20 @@ export async function getTopTags(limit: number): Promise<TopTags> {
   return { ...window, tags };
 }
 
-/** All-time record count (channel counter), the time of the first record, and distinct taggers in the recent window. */
-export async function getTotals(): Promise<Totals> {
+/**
+ * All-time record count (channel counter), the time of the first record, records in the last
+ * 24 hours, and distinct taggers in the recent window. `now` is Unix milliseconds (tests pass it).
+ */
+export async function getTotals(now: number = Date.now()): Promise<Totals> {
   const { records, window, recordCount, firstRecordAt } = await recentWindow();
   const taggers = new Set<string>();
   for (const r of records) if (r.tagger?.id) taggers.add(r.tagger.id.toLowerCase());
-  return { recordCount, firstRecordAt, taggers: { ...window, count: taggers.size } };
+  // The window is newest first, so the last 24 hours are a prefix of it. The data is cached
+  // for 30 s; the cutoff is applied after, so it moves with the clock.
+  const cutoff = Math.floor(now / 1000) - 86_400;
+  const count = records.filter((r) => Number(r.timestamp) > cutoff).length;
+  const atLeast = !window.complete && count === records.length;
+  return { recordCount, firstRecordAt, last24h: { count, atLeast }, taggers: { ...window, count: taggers.size } };
 }
 
 // ---------------------------------------------------------------------------

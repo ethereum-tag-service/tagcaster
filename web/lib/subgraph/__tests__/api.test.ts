@@ -329,9 +329,36 @@ describe("getTopTags / getTotals", () => {
     expect(await getTotals()).toEqual({
       recordCount: 5,
       firstRecordAt: 1795828745,
+      last24h: { count: 0, atLeast: false },
       taggers: { count: 3, windowSize: 5, complete: true },
     });
     expect(body().query).toContain("firstRecord: taggingRecords(first: 1, orderBy: timestamp, orderDirection: asc");
+  });
+
+  describe("last 24 hours", () => {
+    const NOW = 1_800_000_000_000; // ms
+    const at = (secondsAgo: number) => ({ timestamp: String(NOW / 1000 - secondsAgo), tags: [], tagger: { id: "0xa" } });
+    const full = Array.from({ length: 1000 }, () => at(60));
+
+    it("counts records in the 24 hours before now", async () => {
+      mockFetch(
+        json({
+          data: { channel: { taggingRecordsPublished: "4" }, taggingRecords: [at(10), at(86_399), at(86_400), at(90_000)] },
+        }),
+      );
+      expect((await getTotals(NOW)).last24h).toEqual({ count: 2, atLeast: false });
+      expect(body().query).toMatch(/taggingRecords\(\s*first: \$first[\s\S]*?\{\s*timestamp/);
+    });
+
+    it("marks a full window that is all that recent as a lower bound", async () => {
+      mockFetch(json({ data: { channel: { taggingRecordsPublished: "5000" }, taggingRecords: full } }));
+      expect((await getTotals(NOW)).last24h).toEqual({ count: 1000, atLeast: true });
+    });
+
+    it("does not when the full window reaches past the 24 hours", async () => {
+      mockFetch(json({ data: { channel: { taggingRecordsPublished: "5000" }, taggingRecords: [...full.slice(1), at(90_000)] } }));
+      expect((await getTotals(NOW)).last24h).toEqual({ count: 999, atLeast: false });
+    });
   });
 
   it("leaves the first-record time null when it is missing or malformed, without failing", async () => {
@@ -346,6 +373,7 @@ describe("getTopTags / getTotals", () => {
     expect(await getTotals()).toEqual({
       recordCount: 0,
       firstRecordAt: null,
+      last24h: { count: 0, atLeast: false },
       taggers: { count: 0, windowSize: 0, complete: true },
     });
   });
