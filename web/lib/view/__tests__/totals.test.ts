@@ -2,23 +2,17 @@ import { describe, expect, it } from "vitest";
 import { exactTagCount, plural, totalsLine, windowNote } from "@/lib/view/totals";
 
 describe("totalsLine", () => {
-  it("states records and taggers when the window is complete", () => {
+  it("states the all-time count of casts, and no tagger count", () => {
     expect(totalsLine({ recordCount: 122, taggers: { windowSize: 122, complete: true, count: 49 } })).toBe(
-      "122 records · 49 taggers",
+      "122 casts with tags",
     );
-  });
-  it("says the tagger count is for the window when it is not complete", () => {
     expect(totalsLine({ recordCount: 4321, taggers: { windowSize: 1000, complete: false, count: 49 } })).toBe(
-      "4,321 records · 49 taggers in the last 1,000 records",
+      "4,321 casts with tags",
     );
   });
   it("uses the singular for one", () => {
-    expect(totalsLine({ recordCount: 1, taggers: { windowSize: 1, complete: true, count: 1 } })).toBe(
-      "1 record · 1 tagger",
-    );
-    expect(totalsLine({ recordCount: 0, taggers: { windowSize: 0, complete: true, count: 0 } })).toBe(
-      "0 records · 0 taggers",
-    );
+    expect(totalsLine({ recordCount: 1, taggers: { windowSize: 1, complete: true, count: 1 } })).toBe("1 cast with tags");
+    expect(totalsLine({ recordCount: 0, taggers: { windowSize: 0, complete: true, count: 0 } })).toBe("0 casts with tags");
   });
 });
 

@@ -7,22 +7,17 @@ export function plural(n: number, one: string, many: string): string {
 }
 
 /**
- * "122 records · 49 taggers". When the window did not hold every record, the
- * tagger count is only for that window: "… · 49 taggers in the last 1,000 records".
+ * "2,060 casts with tags": the channel's all-time record count, one record per cast.
+ * No tagger count: the subgraph has none per channel, and a count over the
+ * recent window ("179 taggers in the last 1,000 records") read as a total.
  */
 export function totalsLine(totals: Totals): string {
-  const records = plural(totals.recordCount, "record", "records");
-  const taggers = plural(totals.taggers.count, "tagger", "taggers");
-  return `${records} · ${taggers}${windowSuffix(totals.taggers)}`;
+  return `${plural(totals.recordCount, "cast", "casts")} with tags`;
 }
 
 /** Note for counts over the recent window; null when the window is complete. */
 export function windowNote(window: RecentWindow): string | null {
   return window.complete ? null : `In the last ${plural(window.windowSize, "record", "records")}`;
-}
-
-function windowSuffix(window: RecentWindow): string {
-  return window.complete ? "" : ` in the last ${plural(window.windowSize, "record", "records")}`;
 }
 
 /**
