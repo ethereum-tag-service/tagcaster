@@ -105,12 +105,12 @@ export async function getTopTags(limit: number): Promise<TopTags> {
   return { ...window, tags };
 }
 
-/** All-time record count (channel counter) and distinct taggers in the recent window. */
+/** All-time record count (channel counter), the time of the first record, and distinct taggers in the recent window. */
 export async function getTotals(): Promise<Totals> {
-  const { records, window, recordCount } = await recentWindow();
+  const { records, window, recordCount, firstRecordAt } = await recentWindow();
   const taggers = new Set<string>();
   for (const r of records) if (r.tagger?.id) taggers.add(r.tagger.id.toLowerCase());
-  return { recordCount, taggers: { ...window, count: taggers.size } };
+  return { recordCount, firstRecordAt, taggers: { ...window, count: taggers.size } };
 }
 
 // ---------------------------------------------------------------------------
@@ -142,12 +142,16 @@ async function recentWindow() {
   const data = await subgraphQuery<{
     channel: { taggingRecordsPublished: string } | null;
     taggingRecords: RawWindowRecord[] | null;
+    firstRecord?: { timestamp: string }[] | null;
   }>(config, WINDOW_QUERY, windowVariables(config.channel), policy(REVALIDATE_NEWEST_S, ["window"]));
   const records = data.taggingRecords ?? [];
   const recordCount = toCount(data.channel?.taggingRecordsPublished);
+  // The date is decoration on the total: a missing or malformed one is left out, not an error.
+  const first = Number(data.firstRecord?.[0]?.timestamp);
   return {
     records,
     recordCount,
+    firstRecordAt: Number.isSafeInteger(first) && first > 0 ? first : null,
     window: { windowSize: records.length, complete: recordCount <= records.length },
   };
 }
