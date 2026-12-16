@@ -49,7 +49,8 @@ export default function AboutPage() {
 
         <h2>Analytics</h2>
         <p>
-          This site uses Google Analytics to count visits and see which pages are read. Google Analytics sets cookies.
+          This site uses Google Analytics and Vercel Web Analytics to count visits and see which pages are read. Google
+          Analytics sets cookies; Vercel Web Analytics does not.
         </p>
 
         <h2>Channel</h2>
