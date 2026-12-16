@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  analyticsEnabled,
   FARCASTER_FEEDBACK_URL,
   FARCASTER_PROFILE_URL,
   NEW_ISSUE_URL,
@@ -23,5 +24,14 @@ describe("site copy", () => {
 
   it("sends bug reports and feature requests to the issue chooser", () => {
     expect(NEW_ISSUE_URL).toBe("https://github.com/ethereum-tag-service/tagcaster/issues/new/choose");
+  });
+});
+
+describe("analytics", () => {
+  it("runs on the production deploy only", () => {
+    expect(analyticsEnabled("production")).toBe(true);
+    expect(analyticsEnabled("preview")).toBe(false);
+    expect(analyticsEnabled("development")).toBe(false);
+    expect(analyticsEnabled("")).toBe(false);
   });
 });

@@ -47,6 +47,11 @@ export default function AboutPage() {
           and the excerpt stays onchain even if the cast is deleted.
         </p>
 
+        <h2>Analytics</h2>
+        <p>
+          This site uses Google Analytics to count visits and see which pages are read. Google Analytics sets cookies.
+        </p>
+
         <h2>Channel</h2>
         {channel ? (
           <p>
