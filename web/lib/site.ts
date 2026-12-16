@@ -13,3 +13,9 @@ export const FARCASTER_PROFILE_URL = "https://farcaster.xyz/tagcaster";
 export const FEEDBACK_EMAIL = "feedback@tagcaster.app";
 /** Opens the Farcaster composer with "@tagcaster " filled in. */
 export const FARCASTER_FEEDBACK_URL = `https://farcaster.xyz/~/compose?text=${encodeURIComponent("@tagcaster ")}`;
+/** GA4 property "Tagcaster" (ETS account). Public: it is in every page's source. */
+export const GA_MEASUREMENT_ID = "G-1EELYE4N6C";
+/** Analytics run on the production deploy only (Vercel sets VERCEL_ENV), not on previews or local runs. */
+export function analyticsEnabled(env: string | undefined = process.env.VERCEL_ENV): boolean {
+  return env === "production";
+}
