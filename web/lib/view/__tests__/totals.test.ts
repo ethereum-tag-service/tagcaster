@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactTagCount, plural, totalsStats, windowNote } from "@/lib/view/totals";
+import { plural, totalsStats, windowNote } from "@/lib/view/totals";
 
 describe("totalsStats", () => {
   const FIRST = 1795828745; // 2026-11-28T01:19:05Z
@@ -42,21 +42,5 @@ describe("plural", () => {
   it("formats the number", () => {
     expect(plural(1, "cast", "casts")).toBe("1 cast");
     expect(plural(12345, "cast", "casts")).toBe("12,345 casts");
-  });
-});
-
-describe("exactTagCount", () => {
-  const tags = [
-    { id: "16", recordCount: 4 },
-    { id: "20", recordCount: 1 },
-  ];
-  it("returns the count when the window is complete", () => {
-    expect(exactTagCount({ windowSize: 122, complete: true, tags }, "16")).toBe(4);
-  });
-  it("is null when the window is not complete", () => {
-    expect(exactTagCount({ windowSize: 1000, complete: false, tags }, "16")).toBeNull();
-  });
-  it("is null for a tag outside the list", () => {
-    expect(exactTagCount({ windowSize: 122, complete: true, tags }, "99")).toBeNull();
   });
 });

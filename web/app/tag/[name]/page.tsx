@@ -5,13 +5,12 @@ import { Feed, FeedSkeleton } from "@/components/feed/Feed";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import { etscanTagUrl } from "@/lib/links";
-import { getTag, getTagFeed, getTopTags, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
+import { getAllTags, getTag, getTagFeed, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
 import { hashtag } from "@/lib/view/format";
 import { loadFeed, loadSubgraph } from "@/lib/view/load";
 import { cursorParam, decodeSegment } from "@/lib/view/params";
 import { tagHref } from "@/lib/view/record-to-card";
-import { exactTagCount } from "@/lib/view/totals";
 import styles from "../../detail.module.css";
 
 // Per request: a subgraph outage cannot fail `next build`.
@@ -103,11 +102,11 @@ async function TagFeed({
   return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} />;
 }
 
-/** Record count for the tag, only when exact (the window held every channel record). */
+/** Records on the channel that carry the tag, counted from every record (shared with /tags). */
 async function TagCount({ tagId }: { tagId: string }) {
-  const top = await loadSubgraph("tag count", () => getTopTags(100));
-  const count = top.ok ? exactTagCount(top.value, tagId) : null;
-  if (count === null) return null;
+  const all = await loadSubgraph("tag count", getAllTags);
+  const count = all.ok ? all.value.tags.find((t) => t.id === tagId)?.recordCount : undefined;
+  if (count === undefined) return null;
   return (
     <div>
       <dt>Records</dt>

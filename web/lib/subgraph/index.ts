@@ -9,13 +9,16 @@ import "server-only";
 // Caching (unstable_cache over parsed successes, see client.ts; errors are
 // never cached): the newest page of a feed revalidates every 30 s; a page
 // reached by cursor revalidates once a day, since older records do not change.
-// getTag and window aggregates use 30 s.
+// getTag and window aggregates use 30 s; getAllTags (every record) uses 5 min.
 
 import { subgraphQuery, type CachePolicy } from "./client";
 import { ADDRESS_RE, readSubgraphConfig } from "./config";
 import { decodeCursor, tryEncodeCursor, type Cursor } from "./cursor";
 import { SubgraphError } from "./errors";
 import {
+  ALL_TAGS_MAX_PAGES,
+  ALL_TAGS_PAGE_SIZE,
+  ALL_TAGS_QUERY,
   FEED_QUERY,
   feedVariables,
   foldAsciiCase,
@@ -27,6 +30,7 @@ import {
 } from "./queries";
 import { parseCastHash } from "./target";
 import type {
+  AllTags,
   FeedOptions,
   FeedPage,
   RawRecord,
@@ -47,6 +51,8 @@ export { PAGE_SIZE, WINDOW_SIZE } from "./queries";
 
 export const REVALIDATE_NEWEST_S = 30;
 export const REVALIDATE_OLDER_S = 86_400;
+/** The tags page reads every record; a few minutes old is fine there. */
+export const REVALIDATE_ALL_TAGS_S = 300;
 export const CACHE_TAG = "subgraph";
 
 const MAX_TAG_LENGTH = 200;
@@ -87,6 +93,50 @@ export async function getTopTags(limit: number): Promise<TopTags> {
     throw new SubgraphError("invalid_input", "limit must be an integer from 1 to 100");
   }
   const { records, window } = await recentWindow();
+  return { ...window, tags: countTags(records).slice(0, limit) };
+}
+
+/**
+ * Every tag on the channel with the number of records that carry it, counted from all of the
+ * channel's records (the schema has no per-channel tag counts). Each page is cached for
+ * REVALIDATE_ALL_TAGS_S.
+ */
+export async function getAllTags(): Promise<AllTags> {
+  const config = readSubgraphConfig();
+  const channelRef = config.channel.toLowerCase();
+  const records: { timestamp: string; tags?: RawTag[] | null }[] = [];
+  let after = "";
+  for (let page = 0; ; page++) {
+    if (page === ALL_TAGS_MAX_PAGES) {
+      throw new SubgraphError("invalid_response", `More than ${ALL_TAGS_MAX_PAGES} pages of records`);
+    }
+    const data = await subgraphQuery<{ taggingRecords: ({ id: string } & RawWindowRecord)[] | null }>(
+      config,
+      ALL_TAGS_QUERY,
+      { channelRef, after, first: ALL_TAGS_PAGE_SIZE },
+      policy(REVALIDATE_ALL_TAGS_S, ["all-tags"]),
+    );
+    const rows = data.taggingRecords ?? [];
+    for (const r of rows) records.push({ timestamp: r.timestamp ?? "", tags: r.tags });
+    if (rows.length < ALL_TAGS_PAGE_SIZE) break;
+    const last = rows[rows.length - 1].id;
+    // ids ascend; anything else would loop.
+    if (typeof last !== "string" || last <= after) {
+      throw new SubgraphError("invalid_response", "Subgraph records are not ordered by id");
+    }
+    after = last;
+  }
+  let firstRecordAt: number | null = null;
+  for (const r of records) {
+    const t = Number(r.timestamp);
+    // The date is decoration: a missing or malformed timestamp is skipped, not an error.
+    if (Number.isSafeInteger(t) && t > 0 && (firstRecordAt === null || t < firstRecordAt)) firstRecordAt = t;
+  }
+  return { tags: countTags(records), recordCount: records.length, firstRecordAt };
+}
+
+/** Records per tag, most used first, ties by machine name. */
+function countTags(records: { tags?: RawTag[] | null }[]): TopTag[] {
   const counts = new Map<string, TopTag>();
   for (const r of records) {
     // A record lists a tag once; dedupe anyway so a count is records, not mentions.
@@ -99,10 +149,9 @@ export async function getTopTags(limit: number): Promise<TopTags> {
       else counts.set(t.id, { ...toViewTag(t), recordCount: 1 });
     }
   }
-  const tags = [...counts.values()]
-    .sort((a, b) => b.recordCount - a.recordCount || a.machineName.localeCompare(b.machineName))
-    .slice(0, limit);
-  return { ...window, tags };
+  return [...counts.values()].sort(
+    (a, b) => b.recordCount - a.recordCount || a.machineName.localeCompare(b.machineName),
+  );
 }
 
 /**

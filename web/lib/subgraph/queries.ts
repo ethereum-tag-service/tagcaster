@@ -61,6 +61,30 @@ export const WINDOW_QUERY = /* GraphQL */ `
   }
 `;
 
+/** Records read per page by the all-tags scan (graph-node's maximum `first`). */
+export const ALL_TAGS_PAGE_SIZE = 1000;
+/** Stop the scan rather than read without bound: 200 pages is 200,000 records. */
+export const ALL_TAGS_MAX_PAGES = 200;
+
+/**
+ * Every record on the channel, paged by id. The schema has no per-channel tag
+ * counts, so the tags page counts them from the records.
+ */
+export const ALL_TAGS_QUERY = /* GraphQL */ `
+  query TagcasterAllTags($channelRef: String!, $after: String!, $first: Int!) {
+    taggingRecords(
+      first: $first
+      orderBy: id
+      orderDirection: asc
+      where: { channel: $channelRef, id_gt: $after }
+    ) {
+      id
+      timestamp
+      tags { id machineName displayVersion }
+    }
+  }
+`;
+
 /**
  * Lowercase ASCII A-Z only. ETS machine names fold ASCII case (`__lower`) and
  * keep every other character as written, so `toLowerCase()` would miss tags

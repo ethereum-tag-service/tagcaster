@@ -4,14 +4,14 @@ export type NavItem = "feed" | "tags" | "about";
 
 export const NAV: { item: NavItem; href: string; label: string }[] = [
   { item: "feed", href: "/", label: "Feed" },
-  { item: "tags", href: "/#top-tags", label: "Tags" },
+  { item: "tags", href: "/tags", label: "Tags" },
   { item: "about", href: "/about", label: "About" },
 ];
 
 /** The nav item for a pathname, or null (tagger pages, 404s). */
 export function activeNav(pathname: string | null): NavItem | null {
   if (pathname === "/") return "feed";
-  if (pathname?.startsWith("/tag/")) return "tags";
+  if (pathname === "/tags" || pathname?.startsWith("/tag/")) return "tags";
   if (pathname === "/about") return "about";
   return null;
 }

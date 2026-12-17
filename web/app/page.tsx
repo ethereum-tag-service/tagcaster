@@ -61,6 +61,9 @@ export default async function FeedPage({ searchParams }: Props) {
           <Suspense fallback={<p className={styles.quiet}>Loading tags…</p>}>
             <TopTags />
           </Suspense>
+          <Link href="/tags" className={styles.allTags}>
+            All tags
+          </Link>
         </section>
         <Link href="/about#feedback" className={styles.feedback}>
           Feedback

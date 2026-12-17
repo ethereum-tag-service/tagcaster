@@ -45,6 +45,16 @@ export type TopTag = ViewTag & {
 
 export type TopTags = RecentWindow & { tags: TopTag[] };
 
+/** Every tag on the channel, from all of its records. */
+export type AllTags = {
+  /** Most used first; ties by machine name. `recordCount` counts all records, not a window. */
+  tags: TopTag[];
+  /** Records read. */
+  recordCount: number;
+  /** Unix seconds of the earliest record, or null when there are none. */
+  firstRecordAt: number | null;
+};
+
 export type Totals = {
   /** All-time tagging records on the channel (Channel.taggingRecordsPublished). */
   recordCount: number;

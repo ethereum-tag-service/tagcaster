@@ -32,16 +32,3 @@ export function totalsStats(totals: Totals): { last24h: TotalsStat; allTime: Tot
 export function windowNote(window: RecentWindow): string | null {
   return window.complete ? null : `In the last ${plural(window.windowSize, "record", "records")}`;
 }
-
-/**
- * A tag's record count, when it can be stated exactly: the window held every
- * record on the channel. Null otherwise.
- */
-export function exactTagCount(
-  top: RecentWindow & { tags: { id: string; recordCount: number }[] },
-  tagId: string,
-): number | null {
-  if (!top.complete) return null;
-  const hit = top.tags.find((t) => t.id === tagId);
-  return hit ? hit.recordCount : null;
-}
