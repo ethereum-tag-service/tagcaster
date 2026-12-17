@@ -6,7 +6,8 @@ import { activeNav, NAV } from "@/lib/view/nav";
 import styles from "./Header.module.css";
 
 export function HeaderNav() {
-  const active = activeNav(usePathname());
+  const pathname = usePathname();
+  const active = activeNav(pathname);
   return (
     <nav aria-label="Main" className={styles.nav}>
       {NAV.map(({ item, href, label }) => (
@@ -14,8 +15,8 @@ export function HeaderNav() {
           key={item}
           href={href}
           className={styles.navLink}
-          // "Tags" points into the feed page, so only Feed and About are the current page.
-          aria-current={active === item && item !== "tags" ? "page" : undefined}
+          // On a single tag's page, "Tags" is the section, not the current page.
+          aria-current={active === item && (item !== "tags" || pathname === "/tags") ? "page" : undefined}
           data-active={active === item ? "true" : undefined}
         >
           {label}

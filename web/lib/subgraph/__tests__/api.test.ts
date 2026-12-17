@@ -24,6 +24,7 @@ vi.mock("next/cache", () => ({
     },
 }));
 import {
+  getAllTags,
   getFeed,
   getTag,
   getTagFeed,
@@ -31,6 +32,7 @@ import {
   getTopTags,
   getTotals,
   PAGE_SIZE,
+  REVALIDATE_ALL_TAGS_S,
   REVALIDATE_NEWEST_S,
   REVALIDATE_OLDER_S,
   SubgraphError,
@@ -381,6 +383,48 @@ describe("getTopTags / getTotals", () => {
   it("errors on a malformed counter instead of inventing a count", async () => {
     mockFetch(json({ data: { channel: { taggingRecordsPublished: "abc" }, taggingRecords: [] } }));
     await expect(getTotals()).rejects.toMatchObject({ code: "invalid_response" });
+  });
+});
+
+describe("getAllTags", () => {
+  const tag = (id: string, m: string) => ({ id, machineName: m, displayVersion: `#${m}` });
+  // ids sort as strings; zero-padding keeps page order and id order the same.
+  const rec = (n: number, tags: ReturnType<typeof tag>[], timestamp = String(1_795_828_745 + n)) => ({
+    id: String(n).padStart(6, "0"),
+    timestamp,
+    tags,
+  });
+
+  it("counts every record across pages, most used first, ties by name", async () => {
+    const first = Array.from({ length: 1000 }, (_, i) => rec(i + 1, [tag("1", "base")]));
+    first[0] = rec(1, [tag("2", "farcaster"), tag("1", "base")], "1795828745");
+    const second = [rec(1001, [tag("3", "art")]), rec(1002, [tag("2", "farcaster")]), rec(1003, [])];
+    mockFetch(json({ data: { taggingRecords: first } }), json({ data: { taggingRecords: second } }));
+    const all = await getAllTags();
+    expect(all).toEqual({
+      recordCount: 1003,
+      firstRecordAt: 1795828745,
+      tags: [
+        { id: "1", machineName: "base", display: "#base", recordCount: 1000 },
+        { id: "2", machineName: "farcaster", display: "#farcaster", recordCount: 2 },
+        { id: "3", machineName: "art", display: "#art", recordCount: 1 },
+      ],
+    });
+    expect(body(0).variables).toEqual({ channelRef: CHANNEL, after: "", first: 1000 });
+    expect(body(1).variables).toEqual({ channelRef: CHANNEL, after: "001000", first: 1000 });
+    expect(lastWrap().options.revalidate).toBe(REVALIDATE_ALL_TAGS_S);
+  });
+
+  it("is empty for a channel with no records", async () => {
+    mockFetch(json({ data: { taggingRecords: [] } }));
+    expect(await getAllTags()).toEqual({ recordCount: 0, firstRecordAt: null, tags: [] });
+  });
+
+  it("errors when a full page does not move the id cursor forward", async () => {
+    const page = Array.from({ length: 1000 }, () => rec(0, [tag("1", "base")]));
+    mockFetch(json({ data: { taggingRecords: page } }), json({ data: { taggingRecords: page } }));
+    await expect(getAllTags()).rejects.toMatchObject({ code: "invalid_response" });
+    expect(calls).toHaveLength(2);
   });
 });
 

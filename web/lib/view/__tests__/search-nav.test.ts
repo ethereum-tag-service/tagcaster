@@ -32,6 +32,7 @@ describe("nav", () => {
   it.each([
     ["/", "feed"],
     ["/tag/farcaster", "tags"],
+    ["/tags", "tags"],
     ["/about", "about"],
     ["/tagger/0xabc", null],
     ["/nope", null],
