@@ -27,6 +27,7 @@ This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS 
 | `./scripts/deploy-flyio.sh staging` | Stage Fly.io secrets and deploy |
 | `node scripts/daily-check.mjs` | Read-only check of the live instance: balances, health, queue, last confirmed tx (runbook: `docs/RUNBOOK.md`) |
 | `node scripts/health-watch.mjs --dry-run` | Run the check and show what the Discord alert would say; sends nothing |
+| `with-secrets ets -- node scripts/setup-v2-channel.mjs` | Plan the v2 channel setup (txs 1–7) and the move of the 2026-11-25 channel's balance (8–9); sends nothing. `--execute` sends, with owner approval |
 | `cd web && corepack pnpm install --frozen-lockfile && corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build` | Viewer app gate (`web/`, own lockfile; CI job `web`) |
 
 ## Architecture
@@ -78,6 +79,10 @@ The write path is `src/submitter/`. The header of `src/submitter/submitter.ts` s
     ├── db-push.ts      # Legacy schema push (writes no migration journal); not used
     ├── dist-smoke.mjs  # Load the built dist/ graph under plain node (pnpm test:dist)
     ├── fork-test.sh    # Fork + Postgres integration tests
+    ├── topup-channel.mjs     # Channel top-up (VPS timer)
+    ├── daily-check.mjs       # Read-only check of the live instance
+    ├── health-watch.mjs      # Daily check → Discord on status change
+    ├── setup-v2-channel.mjs  # v2 channel setup, plan then --execute (tagcaster-qg3)
     └── deploy-flyio.sh # Fly.io deploy
 ```
 
@@ -164,7 +169,7 @@ journalctl --user -u tagcaster-topup.service -o cat -n 20   # recent runs
 systemctl --user disable --now tagcaster-topup.timer        # stop automatic top-ups
 ```
 
-Owner-approved 2026-11-28 (`tagcaster-dw5`). Changing the threshold, amount, daily maximum or funder needs owner approval.
+Owner-approved 2026-11-28 (`tagcaster-dw5`). Repointing it to the v2 channel, with the same funder and limits, owner-approved 2026-12-18 (`tagcaster-qg3`). Changing the threshold, amount, daily maximum or funder needs owner approval.
 
 ### Migrations
 

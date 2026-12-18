@@ -120,6 +120,7 @@ All settings are environment variables. [`.env.example`](./.env.example) lists t
 | `pnpm db:migrate` | Apply migrations (`src/migrate-cli.ts`; `node dist/migrate-cli.js` in the image) |
 | `scripts/fork-test.sh` | Fork and Postgres integration tests (opt-in) |
 | `scripts/deploy-flyio.sh staging [--unset-obsolete-secrets]` | Stage secrets and deploy to Fly.io; optionally unset obsolete secrets |
+| `node scripts/setup-v2-channel.mjs [--execute]` | Plan, and with `--execute` send, the v2 channel setup and the move of the 2026-11-25 channel's balance (`docs/RUNBOOK.md`, Cutover to ETS Base Sepolia v2). Owner key from `TAGCASTER_OWNER_KEY` |
 
 ## Monitoring
 

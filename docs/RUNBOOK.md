@@ -203,31 +203,75 @@ Keys and wallets:
 
 Below, `V2` is the new channel's address.
 
-### 1. Create the channel (onchain, owner approval)
+Owner decisions (2026-12-18):
 
-From the owner key: `ETSChannelFactory.addChannel("Tagcaster")`. The owner key paid about 0.00001 ETH for the ten setup transactions of 2026-11-27 and holds 0.05 ETH. Read the address back:
+- The v2 channel is funded with the 2026-11-25 channel's balance (withdraw, then deposit). The top-up timer then tops up `V2`, with the same funder and limits.
+- No backfill. The 2026-11-25 records stay on the 2026-11-25 contracts; v2 starts at the cutover.
+- No channel profile.
+
+### 1. Stop the top-up timer
 
 ```bash
-cast call 0xF331143603Bd1c8D1aefb55C6Bab02e7274BA815 "getChannelAddressFromName(string)(address)" "Tagcaster" --rpc-url https://sepolia.base.org
+systemctl --user disable --now tagcaster-topup.timer
 ```
 
-### 2. Set the channel's policy (onchain, owner approval)
+The unit names the 2026-11-25 channel. After step 4 empties that channel, the timer would deposit 0.2 ETH into it.
 
-These are calls to the ChannelApiPolicyPlugin from the owner key. They match the 2026-11-25 channel. On v2, a new channel starts with the API off, SPONSORED and ASSERTED off, 1 record per request, 0.001 ETH per request, and 0.05 ETH per day.
+### 2. Stop the processor
 
-| Call | Arguments |
-|------|-----------|
-| `setApiEnabled` | `V2, true` |
-| `setFundingMode` | `V2, 2` (SPONSORED), `true` |
-| `setAttributionMode` | `V2, 0` (ASSERTED), `true` |
-| `addSigner` | `V2, 0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8, <now + 180 days, unix seconds>` |
-| `setRequestSizeLimits` | `V2, 10, 5, 50` |
-| `setRiskCaps` | `V2, 10000000000000000, 50000000000000000, 3600` (0.01 ETH per request, 0.05 ETH per 3600 s) |
+```bash
+flyctl status -a tagcaster-processor-staging
+flyctl machine stop <machine-id> -a tagcaster-processor-staging
+```
 
-The ETS CLI (`ets channel policy …`) has no command for `setRequestSizeLimits`. Send these calls from a script that reads the key from the environment, and never put the key in argv. Read back:
+The stop is graceful: the running cycle finishes and releases its claim. Casts posted while the machine is stopped are not lost. On start, the listener resumes from `hub_cursor`. With the machine stopped, nothing spends from the 2026-11-25 channel during step 4.
+
+### 3. Review the setup plan
+
+`scripts/setup-v2-channel.mjs` reads the chain and prints the transactions it would send, as one JSON line. Without `--execute` it sends nothing.
+
+```bash
+with-secrets ets -- node scripts/setup-v2-channel.mjs
+```
+
+- The key comes from `TAGCASTER_OWNER_KEY` in the environment; never pass a key in argv. `ownerKeyChecked: true` means the key's address is the channel owner.
+- It stops before planning if the name `Tagcaster` belongs to another owner, the owner already owns another v2 channel, the channel uses another policy plugin, the signer is a router submitter, or the owner has a pending transaction.
+- The plan lists only the steps whose chain state differs from the target. A second run continues where the first stopped.
+
+| Step | Transaction (from the owner key) |
+|------|-------------|
+| 1 | `ETSChannelFactory.addChannel("Tagcaster")` |
+| 2 | policy `setApiEnabled(V2, true)` |
+| 3 | policy `setFundingMode(V2, 2 /* SPONSORED */, true)` |
+| 4 | policy `setAttributionMode(V2, 0 /* ASSERTED */, true)` |
+| 5 | policy `addSigner(V2, 0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8, now + 180 days)` |
+| 6 | policy `setRequestSizeLimits(V2, 10, 5, 50)` |
+| 7 | policy `setRiskCaps(V2, 0.01 ETH, 0.05 ETH, 3600 s)` |
+| 8 | `withdrawETH(owner, <balance>)` on the 2026-11-25 channel `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` |
+| 9 | `deposit()` on `V2` with the amount step 8 withdrew |
+
+Steps 2–7 match the 2026-11-25 channel. On v2, a new channel starts with the API off, SPONSORED and ASSERTED off, 1 record per request, 0.001 ETH per request, and 0.05 ETH per day. The ETS CLI has no command for `setRequestSizeLimits`.
+
+On 2026-12-18 the plan was all nine steps, with 0.0655 ETH to move. The owner key holds 0.05 ETH; the nine transactions cost under 0.0001 ETH in gas.
+
+### 4. Run the setup (onchain, owner approval)
+
+```bash
+with-secrets ets -- node scripts/setup-v2-channel.mjs --execute
+```
+
+- Each transaction is simulated, sent, and waited for. A revert stops the run with exit 1.
+- Step 8 reads the old channel's balance again just before sending, and step 9 deposits that amount.
+- The last line is `done` with `channel` (`V2`), `channelBalanceEth` and `oldChannelBalanceEth`. Exit 0.
+- If a run stops after step 8 and before step 9, the old channel is empty and a second run plans no deposit. Deposit the amount from the step 8 `amount` line with `--execute --deposit-eth <eth>`.
+
+The 2026-11-25 channel keeps DIRECT funding on. It holds no ETH after step 8.
+
+### 5. Read back
 
 ```bash
 P=0x69917Ddfc49C1B0fA7dC8af213AB82bE62c9aB7b; R=https://sepolia.base.org
+cast call 0xF331143603Bd1c8D1aefb55C6Bab02e7274BA815 "getChannelAddressFromName(string)(address)" "Tagcaster" --rpc-url $R   # V2
 cast call $P "apiEnabled(address)(bool)" V2 --rpc-url $R                                         # true
 cast call $P "isFundingModeEnabled(address,uint8)(bool)" V2 2 --rpc-url $R                       # true
 cast call $P "isAttributionModeAccepted(address,uint8)(bool)" V2 0 --rpc-url $R                  # true
@@ -237,33 +281,10 @@ cast call $P "maxRecordsPerRequest(address)(uint32)" V2 --rpc-url $R            
 cast call $P "maxFeePerRequestWei(address)(uint256)" V2 --rpc-url $R                             # 10000000000000000
 cast call $P "spendCapPerWindowWei(address)(uint256,uint256)" V2 --rpc-url $R                    # 50000000000000000, 3600
 cast call V2 "channelApiPolicy()(address)" --rpc-url $R                                          # 0x69917Ddf…
+cast balance V2 --ether --rpc-url $R                                                             # the step 9 amount
 ```
 
-### 3. Fund the channel (onchain, owner approval)
-
-Call `deposit()` on `V2`. The owner decides where the money comes from:
-
-- the 2026-11-25 channel's balance, via `withdrawETH` (step 11) and then `deposit`; or
-- a top-up from the funder.
-
-A one-tag cast costs 0.0002 ETH.
-
-### 4. Stop the top-up timer
-
-```bash
-systemctl --user disable --now tagcaster-topup.timer
-```
-
-The unit names the 2026-11-25 channel. While it runs, it would keep topping up that channel.
-
-### 5. Stop the processor
-
-```bash
-flyctl status -a tagcaster-processor-staging
-flyctl machine stop <machine-id> -a tagcaster-processor-staging
-```
-
-The stop is graceful: the running cycle finishes and releases its claim. Casts posted while the machine is stopped are not lost. On start, the listener resumes from `hub_cursor`.
+A plan-only run (step 3) now prints an empty plan and `done`.
 
 ### 6. Deploy this build with the v2 channel
 
@@ -285,7 +306,7 @@ What happens to the queue:
 ### 7. Check the first records
 
 ```bash
-node scripts/daily-check.mjs        # with CHECK_CHANNEL_ADDRESS=V2 until step 9
+CHECK_CHANNEL_ADDRESS=V2 node scripts/daily-check.mjs    # the default is the 2026-11-25 channel until step 11
 flyctl logs -a tagcaster-processor-staging --no-tail | grep -E "ForeignOpenRequest|paused|CONFIRMED" | tail
 ```
 
@@ -298,26 +319,22 @@ curl -s https://api.studio.thegraph.com/query/87165/ets-base-sepolia-staging/v0.
   -d '{"query":"{ channel(id:\"<V2 lowercase>\"){ taggingRecordsPublished } }"}'
 ```
 
-### 8. Repoint and restart the top-up timer (owner approval)
+### 8. Repoint and restart the top-up timer
 
-The approved top-up rule (`tagcaster-dw5`) names the 2026-11-25 channel, so repointing it needs owner approval. The owner also decides whether the funder stays `0xd0883EC0…f026`. In `~/.config/systemd/user/tagcaster-topup.service`, set `Environment=TAGCASTER_CHANNEL_ADDRESS=V2`, then:
+Owner-approved 2026-12-18: the timer tops up `V2` from the same funder (`0xd0883EC0d40106dbf99bB457A2a97e81444df026`, `TOPUP_EXPECTED_FUNDER`) with the same limits (below 0.03 ETH, deposit 0.2 ETH, at most 0.5 ETH per UTC day). In `~/.config/systemd/user/tagcaster-topup.service`, change only `Environment=TAGCASTER_CHANNEL_ADDRESS=` to `V2`, then:
 
 ```bash
 systemctl --user daemon-reload
-node scripts/topup-channel.mjs --dry-run    # with TAGCASTER_CHANNEL_ADDRESS=V2; sends nothing
+cd /data/projects/tagcaster && with-secrets ets -- /bin/sh -c 'TOPUP_FUNDER_KEY="$ETS_PLATFORM_KEY" TOPUP_EXPECTED_FUNDER=0xd0883EC0d40106dbf99bB457A2a97e81444df026 TAGCASTER_CHANNEL_ADDRESS=V2 node scripts/topup-channel.mjs --dry-run'   # sends nothing
 systemctl --user enable --now tagcaster-topup.timer
+journalctl --user -u tagcaster-topup.service -o cat -n 5    # "channel": V2
 ```
+
+The channel starts with about 0.0655 ETH. The first timer run that finds it below 0.03 ETH deposits 0.2 ETH.
 
 ### 9. Point the health check at the v2 channel
 
 `scripts/daily-check.mjs` defaults to the 2026-11-25 channel. Add `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` to `~/.config/systemd/user/tagcaster-health.service`, then run `systemctl --user daemon-reload`.
-
-In a follow-up commit, replace the 2026-11-25 address with `V2` in:
-
-- the `daily-check.mjs` default;
-- the Balances table above;
-- `CLAUDE.md` (Channel top-up);
-- `.env.example` and `web/.env.example`.
 
 ### 10. The viewer (tagcaster.app)
 
@@ -328,9 +345,16 @@ In a follow-up commit, replace the 2026-11-25 address with `V2` in:
 
 The viewer's GraphQL documents validate against v0.1.6.
 
-### 11. Retire the 2026-11-25 channel (onchain, owner approval)
+### 11. Commit the v2 address as the default
 
-From the owner key, call `withdrawETH` on `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322`. Its DIRECT funding is always on, so anyone can spend what is left in it.
+In a follow-up commit, replace the 2026-11-25 channel address with `V2` in:
+
+- the `daily-check.mjs` default;
+- the Balances table above;
+- `CLAUDE.md` (Channel top-up);
+- `.env.example` and `web/.env.example`.
+
+Then remove the `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` line added to the health unit in step 9.
 
 ### Resolve a ForeignOpenRequest
 
