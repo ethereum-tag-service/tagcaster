@@ -9,7 +9,9 @@ Tagcaster is a Farcaster app built on [ETS](https://github.com/ethereum-tag-serv
 
 > **Target data**: each new record carries ETS Target Metadata v0 for its cast (`title`, `publishedAt`, `contentType`, `semanticType`), built and validated before signing (`tagcaster-u4g`). See [Target data](#target-data).
 
-This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. ETS code it needs is vendored under `src/vendor/` (see README).
+This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. ETS code it needs is vendored under `src/vendor/` (see README). The contracts and channel-api-types copies are from ETS `7ae6315d5cf16a8b726775044c89d9f58db539ad`, ETS Base Sepolia v2 (`tagcaster-qg3`).
+
+> **ETS v2** (deployed 2026-12-17): `applyTags` takes AuthorizedTagRequest version 2, whose last signed field is `requestSigner` (the signer key's address), under EIP-712 domain version `2`. Replay protection is `ETSChannel.requestHashConsumed(bytes32)`; the policy plugin no longer has `isRequestHashConsumed`. The cutover steps are in [docs/RUNBOOK.md](./docs/RUNBOOK.md#cutover-to-ets-base-sepolia-v2).
 
 ## Quick Reference
 
@@ -153,7 +155,7 @@ Each new record carries ETS Target Metadata v0 (`src/submitter/targetData.ts`, t
 
 ### Channel top-up
 
-Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of channel `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
+Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of the channel in `TAGCASTER_CHANNEL_ADDRESS` (set in the timer unit; `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` on the 2026-11-25 contracts until the v2 cutover) is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
 
 On the VPS a systemd user timer runs it every 10 minutes (`~/.config/systemd/user/tagcaster-topup.{service,timer}`, not in this repo):
 
@@ -183,7 +185,8 @@ Guard: if `public.tag_jobs` exists but `drizzle.__drizzle_migrations` does not, 
 2. **DirectSubmitter** cycle (supervised):
    - Drives every open signed request: wait on an in-flight tx, confirm if consumed, expire if provably dead, otherwise simulate and rebroadcast the same signed bytes.
    - Claims PENDING jobs (not deferred ones), drops hidden casts (below), resolves taggers and usernames, builds each record's target data, plans one request per tagger within the channel's limits and the fee ceiling, signs, persists, broadcasts, waits for the receipt.
-3. A consumed request (receipt, `isRequestHashConsumed`, or a `RequestHashAlreadyConsumed` revert) marks its jobs CONFIRMED.
+3. A consumed request (receipt, the channel's `requestHashConsumed`, or a `RequestHashAlreadyConsumed` revert) marks its jobs CONFIRMED.
+4. An open request for another channel or request version (one left on the 2026-11-25 contracts) is never driven: the submitter pauses with `ForeignOpenRequest` (`foreignRequestError` in `src/submitter/submitter.ts`).
 
 ### Hidden casts
 

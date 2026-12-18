@@ -94,7 +94,7 @@ Migrations run before the new version starts; a failed migration keeps the runni
 
 | Wallet | Pays | Refilled by |
 |--------|------|-------------|
-| Channel `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` | Tagging fees and target-data fees (0.0002 ETH for a one-tag cast) | The top-up timer |
+| Channel (`TAGCASTER_CHANNEL_ADDRESS`; `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` on the 2026-11-25 contracts until the [v2 cutover](#cutover-to-ets-base-sepolia-v2)) | Tagging fees and target-data fees (0.0002 ETH for a one-tag cast) | The top-up timer |
 | Submitter (address in the startup log) | Gas for `applyTags` | By hand: send Base Sepolia ETH to it |
 | Funder `0xd0883EC0d40106dbf99bB457A2a97e81444df026` | Channel top-ups | By hand |
 
@@ -170,3 +170,196 @@ If the key may be exposed, do step 6 first. The submitter pauses on `signer not 
 | `/health` returns 503 | Submitter not running, or its last 3 or more cycles failed or paused. `batcher.lastError` in the response names the latest failure; the logs have the detail. An RPC error with status 401 means the Alchemy key on Fly is rejected: redeploy |
 | A request stays `BROADCAST` and nothing confirms | A transaction may be stuck in the mempool. The submitter waits for it and does not replace it (`tagcaster-x73`). Compare the submitter wallet's pending and latest nonce; a replacement transaction needs owner approval |
 | Deploy stops before staging secrets | A `TAGCASTER_DRY_RUN` Fly secret exists, or a `DB_*` secret name is missing; the script names it |
+| `/health` `lastError` or the log names `ForeignOpenRequest` | An open signed request was signed for another channel or request version. See [Resolve a ForeignOpenRequest](#resolve-a-foreignopenrequest) |
+
+## Cutover to ETS Base Sepolia v2
+
+`tagcaster-qg3`. Since 2026-12-17 the viewer reads subgraph v0.1.6, which indexes ETS Base Sepolia v2 (deployment `baseSepolia-v2`). Builds before this cutover write through the 2026-11-25 contracts, which v0.1.6 does not index. This build writes only to v2:
+
+- `applyTags` takes AuthorizedTagRequest version 2: `requestSigner` (the signer key's address) is the last signed field, under EIP-712 domain version `2`.
+- Replay protection is `ETSChannel.requestHashConsumed(bytes32)`. The v2 policy plugin has no `isRequestHashConsumed`.
+- The fees are the same: `taggingFee` and `targetDataFee` are each 0.0001 ETH.
+
+The parked Channel API is not in Tagcaster's write path. Tagcaster signs with its own key on its own channel.
+
+Each onchain transaction needs owner approval. Env changes, deploys and Vercel changes are done by the operator. Read-only commands use the public RPC `https://sepolia.base.org`, which needs no key.
+
+v2 addresses (`src/vendor/contracts/deployments.ts`):
+
+| Contract | Address |
+|----------|---------|
+| ETSAccessControls | `0xF331143603Bd1c8D1aefb55C6Bab02e7274BA815` |
+| ETSChannelFactory | `0x4c00Ac8CAF340166f3c68443Df031e666396e7DF` |
+| ChannelApiPolicyPlugin | `0x69917Ddfc49C1B0fA7dC8af213AB82bE62c9aB7b` |
+| ETS core | `0xf5F5B9964074Ecab4e5CBbcA6A35f89bda95b6Ac` |
+
+Keys and wallets:
+
+| Role | Address | Key |
+|------|---------|-----|
+| Channel owner | `0xc0d2e5c324e0874E30773ED6df210c6759583f71` | `TAGCASTER_OWNER_KEY` (`ets` surface). It owns no v2 channel and is not a retired key in the v2 launch config. `addChannel` allows one channel per owner |
+| Signer and submitter | `0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8` | `TAGCASTER_SIGNER_KEY` (`ets` surface; Fly secret). Unchanged |
+| Top-up funder | `0xd0883EC0d40106dbf99bB457A2a97e81444df026` | `ETS_PLATFORM_KEY`. A retired key in the v2 launch config: it may hold no role and own no channel. A deposit needs neither |
+
+Below, `V2` is the new channel's address.
+
+### 1. Create the channel (onchain, owner approval)
+
+From the owner key: `ETSChannelFactory.addChannel("Tagcaster")`. The owner key paid about 0.00001 ETH for the ten setup transactions of 2026-11-27 and holds 0.05 ETH. Read the address back:
+
+```bash
+cast call 0xF331143603Bd1c8D1aefb55C6Bab02e7274BA815 "getChannelAddressFromName(string)(address)" "Tagcaster" --rpc-url https://sepolia.base.org
+```
+
+### 2. Set the channel's policy (onchain, owner approval)
+
+These are calls to the ChannelApiPolicyPlugin from the owner key. They match the 2026-11-25 channel. On v2, a new channel starts with the API off, SPONSORED and ASSERTED off, 1 record per request, 0.001 ETH per request, and 0.05 ETH per day.
+
+| Call | Arguments |
+|------|-----------|
+| `setApiEnabled` | `V2, true` |
+| `setFundingMode` | `V2, 2` (SPONSORED), `true` |
+| `setAttributionMode` | `V2, 0` (ASSERTED), `true` |
+| `addSigner` | `V2, 0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8, <now + 180 days, unix seconds>` |
+| `setRequestSizeLimits` | `V2, 10, 5, 50` |
+| `setRiskCaps` | `V2, 10000000000000000, 50000000000000000, 3600` (0.01 ETH per request, 0.05 ETH per 3600 s) |
+
+The ETS CLI (`ets channel policy …`) has no command for `setRequestSizeLimits`. Send these calls from a script that reads the key from the environment, and never put the key in argv. Read back:
+
+```bash
+P=0x69917Ddfc49C1B0fA7dC8af213AB82bE62c9aB7b; R=https://sepolia.base.org
+cast call $P "apiEnabled(address)(bool)" V2 --rpc-url $R                                         # true
+cast call $P "isFundingModeEnabled(address,uint8)(bool)" V2 2 --rpc-url $R                       # true
+cast call $P "isAttributionModeAccepted(address,uint8)(bool)" V2 0 --rpc-url $R                  # true
+cast call $P "isAuthorizedSigner(address,address)(bool)" V2 0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8 --rpc-url $R   # true
+cast call $P "isRouterSubmitter(address,address)(bool)" V2 0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8 --rpc-url $R    # false
+cast call $P "maxRecordsPerRequest(address)(uint32)" V2 --rpc-url $R                             # 10
+cast call $P "maxFeePerRequestWei(address)(uint256)" V2 --rpc-url $R                             # 10000000000000000
+cast call $P "spendCapPerWindowWei(address)(uint256,uint256)" V2 --rpc-url $R                    # 50000000000000000, 3600
+cast call V2 "channelApiPolicy()(address)" --rpc-url $R                                          # 0x69917Ddf…
+```
+
+### 3. Fund the channel (onchain, owner approval)
+
+Call `deposit()` on `V2`. The owner decides where the money comes from:
+
+- the 2026-11-25 channel's balance, via `withdrawETH` (step 11) and then `deposit`; or
+- a top-up from the funder.
+
+A one-tag cast costs 0.0002 ETH.
+
+### 4. Stop the top-up timer
+
+```bash
+systemctl --user disable --now tagcaster-topup.timer
+```
+
+The unit names the 2026-11-25 channel. While it runs, it would keep topping up that channel.
+
+### 5. Stop the processor
+
+```bash
+flyctl status -a tagcaster-processor-staging
+flyctl machine stop <machine-id> -a tagcaster-processor-staging
+```
+
+The stop is graceful: the running cycle finishes and releases its claim. Casts posted while the machine is stopped are not lost. On start, the listener resumes from `hub_cursor`.
+
+### 6. Deploy this build with the v2 channel
+
+```bash
+with-secrets ets -- with-secrets tagcaster -- sh -c 'ALCHEMY_API_KEY="$TAGCASTER_ALCHEMY_API_KEY" TAGCASTER_CHANNEL_ADDRESS=V2 ./scripts/deploy-flyio.sh staging --remote'
+```
+
+The only env change is the Fly secret `TAGCASTER_CHANNEL_ADDRESS`. Check that the fingerprint printed for the Alchemy key is the Tagcaster key. In the startup log, `Direct submitter configured` must show `channel` = `V2`, `dryRun: false`, and signer and submitter `0xf40fCF53…73e8`.
+
+What happens to the queue:
+
+| State at the cutover | After the deploy |
+|----------------------|------------------|
+| `PENDING` jobs (including deferred ones and jobs waiting on Neynar) | Signed for `V2` and written to v2 |
+| Jobs claimed by the stopped cycle | Released by the graceful stop, then as `PENDING` |
+| `CONFIRMED` jobs, written to the 2026-11-25 contracts | Unchanged. They are not written again |
+| An open signed request (`SIGNED`, `BROADCAST`, `PARKED`) on the 2026-11-25 channel | Not driven. The submitter pauses with `ForeignOpenRequest` and nothing is written. Resolve it ([below](#resolve-a-foreignopenrequest)). Its jobs reach v2 only once the old request is proven dead, so no cast is written twice |
+
+### 7. Check the first records
+
+```bash
+node scripts/daily-check.mjs        # with CHECK_CHANNEL_ADDRESS=V2 until step 9
+flyctl logs -a tagcaster-processor-staging --no-tail | grep -E "ForeignOpenRequest|paused|CONFIRMED" | tail
+```
+
+- `/health` is `ok`, and the next hashtagged cast is `CONFIRMED`.
+- Its transaction emits `RequestAuthorized(V2, …)` from `0x69917Ddf…`.
+- The record is in subgraph v0.1.6 under channel `V2`:
+
+```bash
+curl -s https://api.studio.thegraph.com/query/87165/ets-base-sepolia-staging/v0.1.6 -H 'content-type: application/json' \
+  -d '{"query":"{ channel(id:\"<V2 lowercase>\"){ taggingRecordsPublished } }"}'
+```
+
+### 8. Repoint and restart the top-up timer (owner approval)
+
+The approved top-up rule (`tagcaster-dw5`) names the 2026-11-25 channel, so repointing it needs owner approval. The owner also decides whether the funder stays `0xd0883EC0…f026`. In `~/.config/systemd/user/tagcaster-topup.service`, set `Environment=TAGCASTER_CHANNEL_ADDRESS=V2`, then:
+
+```bash
+systemctl --user daemon-reload
+node scripts/topup-channel.mjs --dry-run    # with TAGCASTER_CHANNEL_ADDRESS=V2; sends nothing
+systemctl --user enable --now tagcaster-topup.timer
+```
+
+### 9. Point the health check at the v2 channel
+
+`scripts/daily-check.mjs` defaults to the 2026-11-25 channel. Add `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` to `~/.config/systemd/user/tagcaster-health.service`, then run `systemctl --user daemon-reload`.
+
+In a follow-up commit, replace the 2026-11-25 address with `V2` in:
+
+- the `daily-check.mjs` default;
+- the Balances table above;
+- `CLAUDE.md` (Channel top-up);
+- `.env.example` and `web/.env.example`.
+
+### 10. The viewer (tagcaster.app)
+
+1. Set `TAGCASTER_CHANNEL_ADDRESS` = `V2` for Production in the Vercel project `tagcaster-web`.
+2. Env changes take effect only in a new build, so build the production SHA again.
+3. Smoke the new deployment: the feed lists the first v2 records.
+4. Promote it by SHA (`tagcaster-0of`). To roll back, promote the previous deployment.
+
+The viewer's GraphQL documents validate against v0.1.6.
+
+### 11. Retire the 2026-11-25 channel (onchain, owner approval)
+
+From the owner key, call `withdrawETH` on `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322`. Its DIRECT funding is always on, so anyone can spend what is left in it.
+
+### Resolve a ForeignOpenRequest
+
+The submitter pauses on an open request for another channel or request version and never drives it. Resolve each request it names, one at a time, from the database (`flyctl ssh console -a tagcaster-processor-staging`, then a `node` script with `pg` and the `DB_*` environment).
+
+1. Wait until the request's `deadline` (unix seconds, at most 10 minutes after signing) is in the past.
+2. Read whether the request was consumed on its own channel. For a request on the 2026-11-25 channel, the policy plugin holds the consumed state:
+
+   ```bash
+   cast call 0xAC23A4a7340cEe9e30E6B05023097B0FFEbCaAe9 "isRequestHashConsumed(address,bytes32)(bool)" \
+     0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322 <request_hash> --rpc-url https://sepolia.base.org
+   ```
+
+3. `true` means it landed on the 2026-11-25 contracts:
+
+   ```sql
+   UPDATE signed_requests SET status = 'CONFIRMED', last_error = NULL, updated_at = NOW()
+   WHERE request_hash = '<request_hash>' AND status IN ('SIGNED', 'BROADCAST', 'PARKED');
+   UPDATE tag_jobs SET status = 'CONFIRMED', last_error = NULL, updated_at = NOW()
+   WHERE batch_id = '<request_hash>' AND status IN ('PENDING', 'SUBMITTED');
+   ```
+
+4. `false`, read after the deadline, means it can never land. Its jobs go back to the queue and are signed for `V2`:
+
+   ```sql
+   UPDATE signed_requests SET status = 'EXPIRED', last_error = 'cutover: not consumed by deadline', updated_at = NOW()
+   WHERE request_hash = '<request_hash>' AND status IN ('SIGNED', 'BROADCAST', 'PARKED');
+   UPDATE tag_jobs SET status = 'PENDING', batch_id = NULL, tx_hash = NULL, updated_at = NOW()
+   WHERE batch_id = '<request_hash>' AND status IN ('PENDING', 'SUBMITTED');
+   ```
+
+The submitter resumes on its next retry (backoff up to 5 minutes).

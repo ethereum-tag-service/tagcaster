@@ -12,6 +12,7 @@ import {
   ChannelApiPolicyPluginABI,
   ETSChannelABI,
   ETSCoreABI,
+  ETSQuoterABI,
   ETSTargetABI,
   ETSTokenABI,
 } from "../vendor/contracts/abis.js";
@@ -43,6 +44,8 @@ const authorizedTagRequest = {
     { name: "chainId", type: "uint256" },
     { name: "clientRequestId", type: "bytes32" },
     { name: "policyRevision", type: "uint64" },
+    // ETS Base Sepolia v2 (request version 2): the signer is part of the signed struct.
+    { name: "requestSigner", type: "address" },
   ],
 } as const;
 
@@ -94,6 +97,15 @@ export const etsChannelAbi = [
     inputs: [],
     outputs: [{ name: "", type: "address" }],
   },
+  {
+    // Replay protection lives in the channel since ETS v2: true once a
+    // request hash executed on this channel.
+    name: "requestHashConsumed",
+    type: "function",
+    stateMutability: "view",
+    inputs: [{ name: "", type: "bytes32" }],
+    outputs: [{ name: "", type: "bool" }],
+  },
 ] as const;
 
 /** ETS core protocol fees: per new tag, and per input with non-empty target data. */
@@ -117,16 +129,6 @@ export const etsCoreFeeAbi = [
 const channelArg = [{ name: "_channel", type: "address" }] as const;
 
 export const channelApiPolicyAbi = [
-  {
-    name: "isRequestHashConsumed",
-    type: "function",
-    stateMutability: "view",
-    inputs: [
-      { name: "_channel", type: "address" },
-      { name: "_requestHash", type: "bytes32" },
-    ],
-    outputs: [{ name: "", type: "bool" }],
-  },
   {
     name: "policyRevision",
     type: "function",
@@ -176,13 +178,14 @@ export const channelApiPolicyAbi = [
 
 /**
  * Every custom error a call to ETSChannel.applyTags can bubble up: the
- * channel itself, the policy plugin, ETS core, and the token and target
- * contracts core calls into. Selectors that collide by signature are
+ * channel itself, the policy plugin, the quoter, ETS core, and the token and
+ * target contracts core calls into. Selectors that collide by signature are
  * identical errors, so duplicates are harmless.
  */
 export const revertErrorAbi: Abi = [
   ETSChannelABI,
   ChannelApiPolicyPluginABI,
+  ETSQuoterABI,
   ETSCoreABI,
   ETSTokenABI,
   ETSTargetABI,

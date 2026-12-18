@@ -42,8 +42,17 @@ function envelopeOf(job: ResolvedJob): TargetDataEnvelope {
 
 export type TypedDataSigner = (typedData: ReturnType<typeof toAuthorizedTagRequestTypedData>) => Promise<Hex>;
 
+/**
+ * The AuthorizedTagRequest version ETSChannel accepts (ETS Base Sepolia v2,
+ * ets-lq3w.1): `requestSigner` is a signed field and the EIP-712 domain
+ * version is "2". The channel reverts UnsupportedRequestVersion on any other.
+ */
+export const AUTHORIZED_REQUEST_VERSION = 2 as const;
+
 export interface RequestContext {
   channel: Address;
+  /** The channel's authorized signer that signs the request (`requestSigner`). */
+  requestSigner: Address;
   chainId: number;
   policyRevision: bigint;
   maxTotalFeeWei: bigint;
@@ -231,7 +240,7 @@ export function buildRequest(
   }
 
   const request: AuthorizedTagRequest = {
-    requestVersion: 1,
+    requestVersion: AUTHORIZED_REQUEST_VERSION,
     channel: getAddress(ctx.channel),
     action: APPLY_ACTION,
     attributionModeClaim: ASSERTED_ATTRIBUTION,
@@ -242,6 +251,7 @@ export function buildRequest(
     chainId: ctx.chainId,
     clientRequestId: deriveClientRequestId(jobs.map((j) => j.castHash)),
     policyRevision: ctx.policyRevision.toString(),
+    requestSigner: getAddress(ctx.requestSigner),
   };
 
   return { request, payload, requestHash: hashAuthorizedTagRequest(request) };
@@ -256,6 +266,10 @@ export async function buildSignedRequest(
   const { request, payload, requestHash } = buildRequest(jobs, ctx);
   if (getAddress(request.tagger) === getAddress(signer.address)) {
     throw new Error("buildSignedRequest: tagger equals signer; ASSERTED attribution needs a distinct signer");
+  }
+  // The channel checks the signature against the signed requestSigner field.
+  if (getAddress(request.requestSigner) !== getAddress(signer.address)) {
+    throw new Error("buildSignedRequest: requestSigner is not the signing key's address");
   }
   const signature = await signer.sign(toAuthorizedTagRequestTypedData(request));
   return {
@@ -287,6 +301,7 @@ export function toApplyTagsArgs(sr: SignedRequest) {
       chainId: BigInt(r.chainId),
       clientRequestId: normalizeClientRequestId(r.clientRequestId),
       policyRevision: BigInt(r.policyRevision),
+      requestSigner: r.requestSigner,
     },
     {
       inputs: sr.payload.inputs.map((input) => ({

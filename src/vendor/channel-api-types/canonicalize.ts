@@ -1,7 +1,7 @@
 /**
  * Vendored from https://github.com/ethereum-tag-service/ets
  *   source: packages/channel-api-types/src/canonicalize.ts
- *   commit: b713845e208a56a45bc5f79c54fc5969001032a6
+ *   commit: 7ae6315d5cf16a8b726775044c89d9f58db539ad
  * Unmodified copy. Do not edit here; re-vendor from the source path.
  */
 
@@ -11,9 +11,13 @@ import {
   type AuthorizedTagRequest,
   type Delegation,
   type RouterExecutionIntent,
+  type UsdcAuthorizationDomain,
+  type UsdcReceiveAuthorization,
   authorizedTagRequestSchema,
   delegationSchema,
   routerExecutionIntentSchema,
+  usdcAuthorizationDomainSchema,
+  usdcReceiveAuthorizationSchema,
 } from "./request.js";
 import { type ExtendedTagExecutionPayload, extendedTagExecutionPayloadSchema } from "./targetData.js";
 
@@ -43,6 +47,7 @@ const authorizedTagRequestTypes = {
     { name: "chainId", type: "uint256" },
     { name: "clientRequestId", type: "bytes32" },
     { name: "policyRevision", type: "uint64" },
+    { name: "requestSigner", type: "address" },
   ],
 } as const;
 
@@ -72,9 +77,24 @@ const routerExecutionIntentTypes = {
   ],
 } as const;
 
+// EIP-3009 message of the USDC token (Circle FiatTokenV2_2,
+// RECEIVE_WITH_AUTHORIZATION_TYPEHASH). Its domain is the token's, not ETS's.
+export const usdcReceiveWithAuthorizationTypes = {
+  ReceiveWithAuthorization: [
+    { name: "from", type: "address" },
+    { name: "to", type: "address" },
+    { name: "value", type: "uint256" },
+    { name: "validAfter", type: "uint256" },
+    { name: "validBefore", type: "uint256" },
+    { name: "nonce", type: "bytes32" },
+  ],
+} as const;
+
+// Version 2: `requestSigner` is part of the signed AuthorizedTagRequest
+// (ets-lq3w.1). The policy and router domains are unchanged at version 1.
 export const etsChannelDomain = {
   name: "ETSChannel",
-  version: "1",
+  version: "2",
 } as const;
 
 export const channelApiPolicyDomain = {
@@ -155,6 +175,7 @@ export function toAuthorizedTagRequestTypedData(request: AuthorizedTagRequest) {
       chainId: BigInt(parsed.chainId),
       clientRequestId: normalizeClientRequestId(parsed.clientRequestId),
       policyRevision: parseUint64(parsed.policyRevision, "policyRevision"),
+      requestSigner: parsed.requestSigner,
     },
   };
 }
@@ -217,4 +238,39 @@ export function toRouterExecutionIntentTypedData(router: Address, intent: Router
 
 export function hashRouterExecutionIntent(router: Address, intent: RouterExecutionIntent): Hex32 {
   return hashTypedData(toRouterExecutionIntentTypedData(router, intent)) as Hex32;
+}
+
+/**
+ * Typed data of the USDC authorization a router payment carries: EIP-3009
+ * `ReceiveWithAuthorization` under the token's own domain. The settlement
+ * router pulls with `receiveWithAuthorization`, which the token accepts only
+ * from `to`; a signature over `TransferWithAuthorization` does not settle.
+ */
+export function toUsdcReceiveAuthorizationTypedData(
+  domain: UsdcAuthorizationDomain,
+  authorization: UsdcReceiveAuthorization,
+) {
+  const parsedDomain = usdcAuthorizationDomainSchema.parse(domain);
+  const parsed = usdcReceiveAuthorizationSchema.parse(authorization);
+
+  return {
+    domain: parsedDomain,
+    primaryType: "ReceiveWithAuthorization" as const,
+    types: usdcReceiveWithAuthorizationTypes,
+    message: {
+      from: parsed.from,
+      to: parsed.to,
+      value: parseUint256(parsed.value, "value"),
+      validAfter: BigInt(parsed.validAfter),
+      validBefore: BigInt(parsed.validBefore),
+      nonce: parsed.nonce,
+    },
+  };
+}
+
+export function hashUsdcReceiveAuthorization(
+  domain: UsdcAuthorizationDomain,
+  authorization: UsdcReceiveAuthorization,
+): Hex32 {
+  return hashTypedData(toUsdcReceiveAuthorizationTypedData(domain, authorization)) as Hex32;
 }

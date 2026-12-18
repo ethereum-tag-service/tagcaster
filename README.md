@@ -134,13 +134,13 @@ Operating the live instance (start/stop, balances, failed jobs, signer rotation)
 
 ## Vendored ETS code
 
-`src/vendor/` holds copies of the ETS code Tagcaster imports, taken from ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. Each file names its source path in a header comment.
+`src/vendor/` holds copies of the ETS code Tagcaster imports. Each file names its source path and ETS commit in a header comment.
 
-| Directory | ETS source |
-|-----------|-----------|
-| `src/vendor/channel-api-types/` | `packages/channel-api-types/src` (request types, hashing, target data, hash fixtures) |
-| `src/vendor/config/` | `packages/config/src` (`ETSConfig` only) |
-| `src/vendor/contracts/` | `packages/contracts/src/deployments.ts` (Base Sepolia addresses) and `abis.ts` with the JSON ABIs in `abi-data/` |
+| Directory | ETS source | ETS commit |
+|-----------|-----------|-----------|
+| `src/vendor/channel-api-types/` | `packages/channel-api-types/src` (request types, hashing, target data, hash fixtures) | `7ae6315d5cf16a8b726775044c89d9f58db539ad` |
+| `src/vendor/config/` | `packages/config/src` (`ETSConfig` only) | `b713845e208a56a45bc5f79c54fc5969001032a6` |
+| `src/vendor/contracts/` | `packages/contracts/src/deployments.public.ts` (Base Sepolia v2 addresses) and `abis.ts` with the JSON ABIs in `abi-data/` | `7ae6315d5cf16a8b726775044c89d9f58db539ad` |
 
 ## web/
 

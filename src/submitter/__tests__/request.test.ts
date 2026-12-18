@@ -1,4 +1,13 @@
-import { encodeAbiParameters, getAddress, keccak256, recoverTypedDataAddress } from "viem";
+import {
+  type AbiEvent,
+  type AbiFunction,
+  encodeAbiParameters,
+  getAddress,
+  keccak256,
+  recoverTypedDataAddress,
+  toEventSelector,
+  toFunctionSelector,
+} from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { describe, expect, it } from "vitest";
 import {
@@ -17,7 +26,8 @@ import {
   targetDataByteLength,
   validateTargetDataBatch,
 } from "../../vendor/channel-api-types/targetData.js";
-import { etsChannelAbi } from "../abi.js";
+import { ChannelApiPolicyPluginABI, ETSChannelABI, ETSCoreABI } from "../../vendor/contracts/abis.js";
+import { channelApiPolicyAbi, etsChannelAbi, etsCoreFeeAbi } from "../abi.js";
 import {
   type ResolvedJob,
   buildRequest,
@@ -82,6 +92,7 @@ const MAX_FEE = 10n ** 16n;
 
 const ctx = {
   channel: CHANNEL,
+  requestSigner: SIGNER.address,
   chainId: 84532,
   policyRevision: 7n,
   maxTotalFeeWei: 10n ** 15n,
@@ -125,7 +136,7 @@ describe("buildRequest", () => {
     const { request, payload, requestHash } = buildRequest(jobs, ctx);
 
     expect(request).toMatchObject({
-      requestVersion: 1,
+      requestVersion: 2,
       channel: CHANNEL,
       action: 0,
       attributionModeClaim: 0,
@@ -134,6 +145,7 @@ describe("buildRequest", () => {
       deadline: 1_900_000_000,
       chainId: 84532,
       policyRevision: "7",
+      requestSigner: SIGNER.address,
     });
     expect(payload.inputs.map((i) => i.tagStrings)).toEqual([["#one", "#two"], ["#four"]]);
     expect(payload.inputs.every((i) => i.targetDataVersion === 0 && i.targetData === "0x")).toBe(true);
@@ -180,6 +192,86 @@ describe("buildSignedRequest", () => {
         sign: (td) => SIGNER.signTypedData(td),
       }),
     ).rejects.toThrow(/tagger equals signer/);
+  });
+
+  it("signs under the ETSChannel v2 domain, with requestSigner as a signed field", async () => {
+    const sr = await buildSignedRequest([job("aa", TAGGER_A, ["#x"])], ctx, {
+      address: SIGNER.address,
+      sign: (td) => SIGNER.signTypedData(td),
+    });
+    const typed = toAuthorizedTagRequestTypedData(sr.request);
+    expect(typed.domain).toMatchObject({ version: "2", chainId: 84532, verifyingContract: CHANNEL });
+    expect(typed.types.AuthorizedTagRequest.at(-1)).toEqual({ name: "requestSigner", type: "address" });
+    expect(typed.message.requestSigner).toBe(SIGNER.address);
+    // A different signer in the signed struct is a different request.
+    const other = buildRequest([job("aa", TAGGER_A, ["#x"])], { ...ctx, requestSigner: TAGGER_B });
+    expect(other.requestHash).not.toBe(sr.requestHash);
+  });
+
+  it("refuses to sign a request whose requestSigner is another address", async () => {
+    await expect(
+      buildSignedRequest([job("aa", TAGGER_A, ["#x"])], { ...ctx, requestSigner: TAGGER_B }, {
+        address: SIGNER.address,
+        sign: (td) => SIGNER.signTypedData(td),
+      }),
+    ).rejects.toThrow(/requestSigner is not the signing key/);
+  });
+
+  it("passes requestSigner to applyTags as the request's last field", async () => {
+    const sr = await buildSignedRequest([job("aa", TAGGER_A, ["#x"])], ctx, {
+      address: SIGNER.address,
+      sign: (td) => SIGNER.signTypedData(td),
+    });
+    const [requestArg] = toApplyTagsArgs(sr);
+    expect(requestArg.requestVersion).toBe(2);
+    expect(requestArg.requestSigner).toBe(SIGNER.address);
+    const requestParam = etsChannelAbi[0].inputs[0];
+    expect(requestParam.components.map((c) => c.name)).toEqual([
+      "requestVersion",
+      "channel",
+      "action",
+      "attributionModeClaim",
+      "tagger",
+      "inputsHash",
+      "maxTotalFeeWei",
+      "deadline",
+      "chainId",
+      "clientRequestId",
+      "policyRevision",
+      "requestSigner",
+    ]);
+  });
+});
+
+describe("ABI fragments match the vendored ETS v2 ABIs", () => {
+  const signatures = (abi: readonly unknown[]) =>
+    new Set(
+      (abi as AbiFunction[])
+        .filter((item) => item.type === "function")
+        .map((item) => `${toFunctionSelector(item)} ${item.stateMutability}`),
+    );
+  const vendoredChannel = signatures(ETSChannelABI as readonly unknown[]);
+  const vendoredPolicy = signatures(ChannelApiPolicyPluginABI as readonly unknown[]);
+  const vendoredCore = signatures(ETSCoreABI as readonly unknown[]);
+
+  it.each([
+    ["ETSChannel", etsChannelAbi, vendoredChannel],
+    ["ChannelApiPolicyPlugin", channelApiPolicyAbi, vendoredPolicy],
+    ["ETS core", etsCoreFeeAbi, vendoredCore],
+  ] as const)("every %s function the submitter calls exists with the same selector", (_, fragment, vendored) => {
+    for (const item of (fragment as readonly unknown[]).filter(
+      (i): i is AbiFunction => (i as AbiFunction).type === "function",
+    )) {
+      expect(vendored.has(`${toFunctionSelector(item)} ${item.stateMutability}`), item.name).toBe(true);
+    }
+  });
+
+  it("the RequestAuthorized event matches the vendored policy plugin", () => {
+    const fragment = channelApiPolicyAbi.find((i) => i.type === "event" && i.name === "RequestAuthorized");
+    const vendored = (ChannelApiPolicyPluginABI as readonly AbiEvent[]).find(
+      (i) => i.type === "event" && i.name === "RequestAuthorized",
+    );
+    expect(fragment && vendored && toEventSelector(fragment as AbiEvent)).toBe(vendored && toEventSelector(vendored));
   });
 });
 

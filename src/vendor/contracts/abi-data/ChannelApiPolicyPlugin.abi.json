@@ -135,22 +135,6 @@
         "type": "address"
       },
       {
-        "internalType": "bytes32",
-        "name": "requestHash",
-        "type": "bytes32"
-      }
-    ],
-    "name": "RequestHashAlreadyConsumed",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "channel",
-        "type": "address"
-      },
-      {
         "internalType": "address",
         "name": "signer",
         "type": "address"
@@ -214,6 +198,22 @@
       }
     ],
     "name": "SpendCapExceeded",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "windowSec",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxWindowSec",
+        "type": "uint256"
+      }
+    ],
+    "name": "SpendWindowTooLong",
     "type": "error"
   },
   {
@@ -874,30 +874,6 @@
       }
     ],
     "name": "isInstalled",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "bytes32",
-        "name": "_requestHash",
-        "type": "bytes32"
-      }
-    ],
-    "name": "isRequestHashConsumed",
     "outputs": [
       {
         "internalType": "bool",

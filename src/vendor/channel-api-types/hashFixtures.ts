@@ -1,7 +1,7 @@
 /**
  * Vendored from https://github.com/ethereum-tag-service/ets
  *   source: packages/channel-api-types/src/hashFixtures.ts
- *   commit: b713845e208a56a45bc5f79c54fc5969001032a6
+ *   commit: 7ae6315d5cf16a8b726775044c89d9f58db539ad
  * Unmodified copy. Do not edit here; re-vendor from the source path.
  */
 
@@ -25,8 +25,14 @@ import { genericWebTargetMetadataBytes } from "./targetDataFixtures.js";
  * no compatibility surface. `requestHash` and `routerIntentHash` moved with
  * `inputsHash`; `delegationHash` and `normalizedClientRequestId` are
  * unchanged from version 1.
+ *
+ * Version 3 (ets-lq3w.1): `AuthorizedTagRequest` carries `requestSigner` as its
+ * last signed field, `requestVersion` is 2 and the ETSChannel EIP-712 domain
+ * version is "2". `requestHash` and `routerIntentHash` (which binds the request
+ * hash) changed; `inputsHash`, `delegationHash` and `normalizedClientRequestId`
+ * are unchanged from version 2.
  */
-export const HASH_FIXTURE_VERSION = 2 as const;
+export const HASH_FIXTURE_VERSION = 3 as const;
 
 export interface ChannelApiHashFixture {
   name: string;
@@ -72,7 +78,7 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
       ],
     },
     request: {
-      requestVersion: 1,
+      requestVersion: 2,
       channel: "0x1111111111111111111111111111111111111111",
       action: 0,
       attributionModeClaim: 2,
@@ -83,6 +89,8 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
       chainId: 84532,
       clientRequestId: "client-request-001",
       policyRevision: "7",
+      // SELF: the tagger signs.
+      requestSigner: "0x2222222222222222222222222222222222222222",
     },
     delegation: {
       version: 1,
@@ -96,7 +104,7 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
       version: 1,
       payer: "0x5555555555555555555555555555555555555555",
       channel: "0x1111111111111111111111111111111111111111",
-      requestHash: "0xb2397d2dfd60a3d845cb861a5a050ccb0345488ac1717f703373c13226bc5f9f",
+      requestHash: "0xa38b420861498ddf8a03849cd1863dccd69c0fe1b59890ffc98d9916c687d44c",
       swapPathHash: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       maxUsdcIn: "15000000",
       policyRevision: "7",
@@ -107,9 +115,9 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
     expected: {
       normalizedClientRequestId: "0xdeb193fb064d62b90934009a0fcc2125da1b9ee81240f8f5ac5b9f5e634de75a",
       inputsHash: "0x7d0edc18190931e33f9a80097e49cc770588245a8a1bc9fa53ec6157a4ab4c8e",
-      requestHash: "0xb2397d2dfd60a3d845cb861a5a050ccb0345488ac1717f703373c13226bc5f9f",
+      requestHash: "0xa38b420861498ddf8a03849cd1863dccd69c0fe1b59890ffc98d9916c687d44c",
       delegationHash: "0x6b556d34f718a5eebc8687af122c644a01df21679fc1fd908664c817bf71dcf6",
-      routerIntentHash: "0xbe59486c66512ba8561065149c55385dfac1a06247d26d0f70ce14b5e6c6cbe5",
+      routerIntentHash: "0x53f35961d0c1071baeacbaada5f2bb73c10b1e523d485374868b94d96f4dd80a",
     },
   },
   {
@@ -130,7 +138,7 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
       ],
     },
     request: {
-      requestVersion: 1,
+      requestVersion: 2,
       channel: "0x6666666666666666666666666666666666666666",
       action: 2,
       attributionModeClaim: 0,
@@ -141,6 +149,8 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
       chainId: 8453,
       clientRequestId: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
       policyRevision: "12",
+      // ASSERTED: a channel signer distinct from the tagger signs.
+      requestSigner: "0xcccccccccccccccccccccccccccccccccccccccc",
     },
     delegation: {
       version: 1,
@@ -154,7 +164,7 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
       version: 1,
       payer: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       channel: "0x6666666666666666666666666666666666666666",
-      requestHash: "0x9d57192b0e23e30b8f03ee290367b90cd3a22a3620d68fde8b76ebf6ed5bbc9d",
+      requestHash: "0xa131c29c5b6d48f8a9b32808d038c3cd9eb6c4d22fb81631e5ac046635d0e7d3",
       swapPathHash: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       maxUsdcIn: "0",
       policyRevision: "12",
@@ -165,9 +175,9 @@ export const channelApiHashFixtures: ChannelApiHashFixture[] = [
     expected: {
       normalizedClientRequestId: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
       inputsHash: "0x70c5f730b41c3c3aaf40ff327b62933e8f5b0b48321226b6296d729bc7cdee09",
-      requestHash: "0x9d57192b0e23e30b8f03ee290367b90cd3a22a3620d68fde8b76ebf6ed5bbc9d",
+      requestHash: "0xa131c29c5b6d48f8a9b32808d038c3cd9eb6c4d22fb81631e5ac046635d0e7d3",
       delegationHash: "0x58f2b21ee79b1a5df6c8b5f24ce87ff54c1b2a772e7ad936efa9dbffa4abd764",
-      routerIntentHash: "0x5c46ef2b31f076b9002e5fa48bf5a0a7e979720940d855fb6752f626b2ba0027",
+      routerIntentHash: "0x43a0a23fe17237ce0c38f8001d5c6d85ff33df851b4a3a7d61631e6335661eae",
     },
   },
 ];

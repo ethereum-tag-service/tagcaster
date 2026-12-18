@@ -30,9 +30,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const RUN = process.env.TAGCASTER_FORK_TEST === "1";
 const RPC_URL = process.env.RPC_URL ?? "http://127.0.0.1:8546";
 
-const FACTORY = getAddress("0x9E4eD13E31CDBF45886Ec52308aA013367ba34B6");
-const POLICY = getAddress("0xAC23A4a7340cEe9e30E6B05023097B0FFEbCaAe9");
-const ETS_CORE = getAddress("0x9200b9bf715892aD2761D7E932b29E6f0940b78b");
+// ETS Base Sepolia v2 (src/vendor/contracts/deployments.ts).
+const FACTORY = getAddress("0x4c00Ac8CAF340166f3c68443Df031e666396e7DF");
+const POLICY = getAddress("0x69917Ddfc49C1B0fA7dC8af213AB82bE62c9aB7b");
+const ETS_CORE = getAddress("0xf5F5B9964074Ecab4e5CBbcA6A35f89bda95b6Ac");
 const MULTICALL3 = getAddress("0xcA11bde05977b3631167028862bE2a173976CA11");
 const SPONSORED = 2;
 const ASSERTED = 0;
@@ -135,13 +136,16 @@ describe.skipIf(!RUN)("fork: direct submitter against Base Sepolia contracts", (
     channel = getAddress(result as Address);
     await send(ownerWallet.writeContract(request));
 
-    // 2. Configure its policy: API on, SPONSORED only, ASSERTED only, signer, size limits.
+    // 2. Configure its policy as the live Tagcaster channel: API on, SPONSORED
+    // only, ASSERTED only, signer, size limits, risk caps (the v2 install
+    // defaults are 1 record per request and 0.001 ETH per request).
     const policyCalls: Array<[string, unknown[]]> = [
       ["setApiEnabled", [channel, true]],
       ["setFundingMode", [channel, SPONSORED, true]],
       ["setAttributionMode", [channel, ASSERTED, true]],
       ["addSigner", [channel, signer.address, BigInt(Math.floor(Date.now() / 1000) + 365 * 86400)]],
       ["setRequestSizeLimits", [channel, 10, 5, 50]],
+      ["setRiskCaps", [channel, parseEther("0.01"), parseEther("0.05"), 3600n]],
     ];
     for (const [functionName, args] of policyCalls) {
       await send(ownerWallet.writeContract({ address: POLICY, abi: policyAbi, functionName, args, chain: baseSepolia }));
@@ -298,23 +302,23 @@ describe.skipIf(!RUN)("fork: direct submitter against Base Sepolia contracts", (
         targetDataVersion: 0,
         targetData: "0x",
       };
-      const [tagIds, , recordType, recordChannel, recordTagger] = (await publicClient.readContract({
-        address: ETS_CORE,
-        abi: etsAbi,
-        functionName: "getTaggingRecordFromRawInput",
-        args: [rawInput, channel, job.tagger],
-      })) as [bigint[], bigint, string, Address, Address];
-      expect(tagIds).toHaveLength(job.tags.length);
-      expect(recordType).toBe("discovery");
-      expect(getAddress(recordChannel)).toBe(channel);
-      expect(getAddress(recordTagger)).toBe(getAddress(job.tagger as string));
-
       const recordId = await publicClient.readContract({
         address: ETS_CORE,
         abi: etsAbi,
         functionName: "computeTaggingRecordIdFromRawInput",
         args: [rawInput, channel, job.tagger],
       });
+      const [tagIds, , recordType, recordChannel, recordTagger] = (await publicClient.readContract({
+        address: ETS_CORE,
+        abi: etsAbi,
+        functionName: "getTaggingRecordFromId",
+        args: [recordId],
+      })) as [bigint[], bigint, string, Address, Address];
+      expect(tagIds).toHaveLength(job.tags.length);
+      expect(recordType).toBe("discovery");
+      expect(getAddress(recordChannel)).toBe(channel);
+      expect(getAddress(recordTagger)).toBe(getAddress(job.tagger as string));
+
       expect(
         await publicClient.readContract({
           address: ETS_CORE,
@@ -462,6 +466,7 @@ describe.skipIf(!RUN)("fork: direct submitter against Base Sepolia contracts", (
       ],
       {
         channel,
+        requestSigner: signer.address,
         chainId: 84532,
         policyRevision: policy.policyRevision,
         maxTotalFeeWei: 10n ** 16n,

@@ -34,7 +34,13 @@ import type { CastVisibility, CastVisibilityChecker } from "../castVisibility.js
 import { type ChainGateway, PolicyCache, type ReceiptStatus } from "../chain.js";
 import { StaticTaggerResolver } from "../resolver.js";
 import type { SubmitterStore } from "../store.js";
-import { DirectSubmitter, type SubmitterConfig, recheckDelaySeconds } from "../submitter.js";
+import {
+  DirectSubmitter,
+  FOREIGN_OPEN_REQUEST,
+  type SubmitterConfig,
+  foreignRequestError,
+  recheckDelaySeconds,
+} from "../submitter.js";
 import type { PolicySnapshot, SignedRequest, StoredSignedRequest, TaggerResolution } from "../types.js";
 
 const SIGNER = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
@@ -781,6 +787,57 @@ describe("round 3: resolution outages pause; only definitive no-address counts, 
     await submitter.runCycle(); // claims "fresh", not "stuck"
     expect(store.job("fresh").status).toBe("CONFIRMED");
     expect(store.job("stuck").status).toBe("PENDING");
+  });
+});
+
+describe("cutover guard: open requests for another channel or request version (tagcaster-qg3)", () => {
+  const OLD_CHANNEL = getAddress("0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322");
+
+  it("signs requestVersion 2 with the signer as requestSigner", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    await submitter.runCycle();
+    expect(store.only().request).toMatchObject({ requestVersion: 2, requestSigner: SIGNER.address });
+  });
+
+  it("an open request on another channel pauses the submitter; nothing is read, sent or released", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.sendSteps = [new Error("timeout")];
+    await expect(makeSubmitter({ channel: OLD_CHANNEL }).runCycle()).rejects.toThrow("timeout");
+    const open = store.only();
+    expect(open).toMatchObject({ channel: OLD_CHANNEL, status: "SIGNED" });
+    store.addJob("c2", 2, ["#b"]);
+    chain.calls = [];
+
+    const result = await submitter.runCycle();
+
+    expect(result).toMatchObject({ kind: "paused", error: { kind: "pause", name: FOREIGN_OPEN_REQUEST } });
+    expect(chain.sent).toHaveLength(1);
+    expect(chain.calls).toEqual([]);
+    expect(store.only()).toMatchObject({ requestHash: open.requestHash, status: "SIGNED" });
+    expect(store.job("c1")).toMatchObject({ status: "PENDING", batchId: open.requestHash });
+    expect(store.job("c2").status).toBe("PENDING");
+  });
+
+  it("an open request of request version 1 on this channel pauses the submitter", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.sendSteps = [new Error("timeout")];
+    await expect(submitter.runCycle()).rejects.toThrow("timeout");
+    const open = store.only();
+    store.requests.set(open.requestHash, { ...open, request: { ...open.request, requestVersion: 1 } as never });
+
+    const result = await submitter.runCycle();
+
+    expect(result).toMatchObject({ kind: "paused", error: { name: FOREIGN_OPEN_REQUEST } });
+    expect(chain.sent).toHaveLength(1);
+  });
+
+  it("foreignRequestError accepts this channel in any letter case at version 2", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.sendSteps = [new Error("timeout")];
+    await expect(submitter.runCycle()).rejects.toThrow("timeout");
+    const open = store.only();
+    expect(foreignRequestError(open, CHANNEL.toLowerCase() as Hex)).toBeUndefined();
+    expect(foreignRequestError(open, OLD_CHANNEL)?.message).toContain(OLD_CHANNEL);
   });
 });
 

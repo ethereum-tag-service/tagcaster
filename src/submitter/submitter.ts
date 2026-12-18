@@ -41,7 +41,9 @@
  *    on the cast hashes only;
  *  - an ambiguous failure (RPC error, timeout, lost receipt) leaves the
  *    request open, and the next cycle rebroadcasts the same signed bytes;
- *  - before any rebroadcast, isRequestHashConsumed is checked; consumed means
+ *  - an open request for another channel or request version is never driven:
+ *    the submitter pauses (ForeignOpenRequest, see foreignRequestError);
+ *  - before any rebroadcast, the channel's requestHashConsumed is checked; consumed means
  *    it landed: the RequestAuthorized log names the tx, and the jobs are
  *    CONFIRMED (the same applies to a RequestHashAlreadyConsumed revert);
  *  - jobs are re-batched only when the request is provably dead: the latest
@@ -66,6 +68,7 @@ import type { CastVisibility, CastVisibilityChecker } from "./castVisibility.js"
 import type { ChainGateway, PolicyCache } from "./chain.js";
 import { type ClassifiedError, classifyError } from "./errors.js";
 import {
+  AUTHORIZED_REQUEST_VERSION,
   type ResolvedJob,
   type TypedDataSigner,
   buildSignedRequest,
@@ -99,6 +102,31 @@ export function recheckDelaySeconds(
 ): number {
   const backoff = Math.min(Math.max(ageSeconds, settings.recheckMinSeconds), settings.recheckMaxSeconds);
   return Math.max(1, Math.min(backoff, settings.graceSeconds - ageSeconds));
+}
+
+/** Pause name for an open signed request this build must not drive. */
+export const FOREIGN_OPEN_REQUEST = "ForeignOpenRequest";
+
+/**
+ * An open request signed for another channel or another request version
+ * (for example one left open on the 2026-11-25 contracts at the v2 cutover)
+ * is never driven: its consumed read and its applyTags call use the other
+ * contracts' ABI, and releasing its jobs could write them twice. The
+ * submitter pauses until an operator resolves it (docs/RUNBOOK.md, "Cutover
+ * to ETS Base Sepolia v2").
+ */
+export function foreignRequestError(sr: SignedRequest, channel: Address): ClassifiedError | undefined {
+  const sameChannel = sr.channel.toLowerCase() === channel.toLowerCase();
+  const sameVersion = sr.request.requestVersion === AUTHORIZED_REQUEST_VERSION;
+  if (sameChannel && sameVersion) return undefined;
+  return {
+    kind: "pause",
+    name: FOREIGN_OPEN_REQUEST,
+    message:
+      `open signed request ${sr.requestHash} is for channel ${sr.channel}, request version ` +
+      `${sr.request.requestVersion}; this submitter writes channel ${channel}, version ` +
+      `${AUTHORIZED_REQUEST_VERSION}. Resolve it by hand (RUNBOOK: Cutover to ETS Base Sepolia v2)`,
+  };
 }
 
 export interface SubmitterConfig {
@@ -203,6 +231,14 @@ export class DirectSubmitter {
     }
 
     for (const sr of this.config.dryRun ? [] : open) {
+      const foreign = foreignRequestError(sr, this.config.channel);
+      if (foreign) {
+        logger.error(
+          { requestHash: sr.requestHash, channel: sr.channel, requestVersion: sr.request.requestVersion },
+          foreign.message,
+        );
+        return { kind: "paused", error: foreign };
+      }
       const outcome = await this.drive(sr);
       if (outcome.kind === "paused") return { kind: "paused", error: outcome.error };
       if (outcome.kind === "in-flight") return { kind: "in-flight" };
@@ -471,6 +507,7 @@ export class DirectSubmitter {
           group,
           {
             channel: this.config.channel,
+            requestSigner: signer.address,
             chainId: this.config.chainId,
             policyRevision: snapshot.policyRevision,
             maxTotalFeeWei: this.config.maxTotalFeeWei,

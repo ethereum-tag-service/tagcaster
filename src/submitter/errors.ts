@@ -57,6 +57,15 @@ const PAUSE_ERRORS = new Set([
   "SubmitterNotAuthorized",
   "SubmitterExpired",
   "SubmitterEmergencyDisabled",
+  // ETS v2: the policy refused a request the channel passed it; value sent
+  // with a sponsored request; a request that paid more than its quote; the
+  // protocol paused. Channel-wide, never one request's content.
+  "ChannelApiPolicyRejectedRequest",
+  "ValueNotAccepted",
+  "RequestFeeExceedsQuote",
+  "ProtocolPaused",
+  // ETS v2 quoter: the request needs more gas than the quote allows.
+  "RequestOverGasBudget",
 ]);
 
 const LIMIT_ERRORS = new Set([
@@ -81,6 +90,10 @@ const REQUEST_ERRORS = new Set([
   "SpacesInTag",
   "TagContainsPrefix",
   "TagMustStartWithHash",
+  // ETSToken tag-character rules (ETS v2)
+  "ControlCharacterInTag",
+  "DisallowedCharacterInTag",
+  "InvalidUtf8InTag",
   // ETS core input validation
   "NoTagsSupplied",
   "DuplicateTagInInput",
@@ -89,8 +102,10 @@ const REQUEST_ERRORS = new Set([
   "TargetDataSizeExceeded",
   "TargetDataBatchSizeExceeded",
   "ProvenanceFloorViolated",
+  "TooManyTagsInRecord",
   // ETSTarget
   "EmptyTarget",
+  "TargetURITooLong",
   // ETSChannel: payload does not match the signed inputsHash
   "InputsHashMismatch",
 ]);

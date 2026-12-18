@@ -97,6 +97,23 @@ export function stripTrailingPunctuation(tag: string): string {
   return tag.replace(/[^\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u, "");
 }
 
+const isJoiner = (cp: number) => cp === 0x200c || cp === 0x200d;
+
+/**
+ * True when every joiner (U+200C, U+200D) in `content` (the tag after "#")
+ * has a non-ASCII, non-joiner code point on both sides, as ETSToken requires.
+ */
+export function joinersAreBetweenNonAscii(content: string): boolean {
+  const cps = Array.from(content, (ch) => ch.codePointAt(0) ?? 0);
+  return cps.every((cp, i) => {
+    if (!isJoiner(cp)) return true;
+    const before = cps[i - 1];
+    const after = cps[i + 1];
+    const joinable = (n: number | undefined) => n !== undefined && n >= 0x80 && !isJoiner(n);
+    return joinable(before) && joinable(after);
+  });
+}
+
 /**
  * Validates a hashtag according to simplified Tagcaster rules.
  *
@@ -110,6 +127,7 @@ export function stripTrailingPunctuation(tag: string): string {
  * - All other punctuation (!, ?, +, commas, quotes, etc.)
  * - Numeric-only tags (must have at least one letter or emoji)
  * - Too short (<2 UTF-8 bytes) or too long (>32 UTF-8 bytes), including #
+ * - A joiner (ZWJ) that is not between two non-ASCII characters (ETS v2)
  *
  * @param tag - The hashtag string to validate (should include #)
  * @returns true if valid according to Tagcaster rules
@@ -141,6 +159,13 @@ export function isValidHashtag(tag: string): boolean {
     return false;
   }
   if (!/^[\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u.test(content)) {
+    return false;
+  }
+
+  // ETSToken (ETS v2) accepts a joiner (U+200C ZWNJ, U+200D ZWJ) only between
+  // two non-ASCII code points that are not joiners (emoji ZWJ sequences, Indic
+  // scripts). Anywhere else it reverts DisallowedCharacterInTag.
+  if (!joinersAreBetweenNonAscii(content)) {
     return false;
   }
 

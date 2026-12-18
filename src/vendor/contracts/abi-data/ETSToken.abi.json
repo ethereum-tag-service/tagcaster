@@ -54,21 +54,6 @@
     "type": "error"
   },
   {
-    "inputs": [],
-    "name": "ClankerDeploymentFailed",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "ClankerDevBuyNotConfigured",
-    "type": "error"
-  },
-  {
-    "inputs": [],
-    "name": "ClankerNotConfigured",
-    "type": "error"
-  },
-  {
     "inputs": [
       {
         "internalType": "uint256",
@@ -98,22 +83,45 @@
   {
     "inputs": [
       {
-        "internalType": "uint16",
-        "name": "provided",
-        "type": "uint16"
-      },
-      {
-        "internalType": "uint16",
-        "name": "maximum",
-        "type": "uint16"
+        "internalType": "address",
+        "name": "coinAddress",
+        "type": "address"
       }
     ],
-    "name": "InvalidBps",
+    "name": "CoinAddressHasNoCode",
     "type": "error"
   },
   {
-    "inputs": [],
-    "name": "InvalidRewardSlots",
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "position",
+        "type": "uint256"
+      }
+    ],
+    "name": "ControlCharacterInTag",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "position",
+        "type": "uint256"
+      }
+    ],
+    "name": "DisallowedCharacterInTag",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "launcher",
+        "type": "address"
+      }
+    ],
+    "name": "InvalidTagCoinLauncher",
     "type": "error"
   },
   {
@@ -149,6 +157,33 @@
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "minLength",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxLength",
+        "type": "uint256"
+      }
+    ],
+    "name": "InvalidTagLengthBounds",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "position",
+        "type": "uint256"
+      }
+    ],
+    "name": "InvalidUtf8InTag",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "NumericOnlyTag",
     "type": "error"
@@ -170,6 +205,53 @@
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "expectedLauncher",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "activeLauncher",
+        "type": "address"
+      },
+      {
+        "internalType": "uint64",
+        "name": "expectedNonce",
+        "type": "uint64"
+      },
+      {
+        "internalType": "uint64",
+        "name": "activeNonce",
+        "type": "uint64"
+      }
+    ],
+    "name": "TagCoinLauncherMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "expected",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "pending",
+        "type": "address"
+      }
+    ],
+    "name": "TagCoinLauncherNotPending",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "TagCoinMintingDisabled",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "TagContainsPrefix",
     "type": "error"
@@ -177,17 +259,6 @@
   {
     "inputs": [],
     "name": "TagMustStartWithHash",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "bytes32",
-        "name": "role",
-        "type": "bytes32"
-      }
-    ],
-    "name": "UnrecognizedRewardRole",
     "type": "error"
   },
   {
@@ -244,59 +315,6 @@
     "anonymous": false,
     "inputs": [
       {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "factory",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "hook",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "pairedToken",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "locker",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "mevModule",
-            "type": "address"
-          }
-        ],
-        "indexed": false,
-        "internalType": "struct IETSToken.ClankerConfig",
-        "name": "config",
-        "type": "tuple"
-      }
-    ],
-    "name": "ClankerConfigSet",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": false,
-        "internalType": "address",
-        "name": "extension",
-        "type": "address"
-      }
-    ],
-    "name": "ClankerDevBuyExtensionSet",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
         "indexed": false,
         "internalType": "address",
         "name": "ets",
@@ -336,25 +354,13 @@
     "anonymous": false,
     "inputs": [
       {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "role",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint16",
-            "name": "bps",
-            "type": "uint16"
-          }
-        ],
-        "indexed": false,
-        "internalType": "struct IETSToken.RewardSlot[]",
-        "name": "slots",
-        "type": "tuple[]"
+        "indexed": true,
+        "internalType": "address",
+        "name": "launcher",
+        "type": "address"
       }
     ],
-    "name": "RewardSlotsSet",
+    "name": "TagCoinLauncherProposalCancelled",
     "type": "event"
   },
   {
@@ -362,18 +368,31 @@
     "inputs": [
       {
         "indexed": true,
-        "internalType": "uint256",
-        "name": "tagId",
-        "type": "uint256"
-      },
-      {
-        "indexed": true,
         "internalType": "address",
-        "name": "coinAddress",
+        "name": "launcher",
         "type": "address"
       }
     ],
-    "name": "TagCoinDeployed",
+    "name": "TagCoinLauncherProposed",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "launcher",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint64",
+        "name": "nonce",
+        "type": "uint64"
+      }
+    ],
+    "name": "TagCoinLauncherSet",
     "type": "event"
   },
   {
@@ -408,6 +427,18 @@
         "internalType": "address",
         "name": "mintChannel",
         "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "launcher",
+        "type": "address"
+      },
+      {
+        "indexed": false,
+        "internalType": "bytes32",
+        "name": "venueRef",
+        "type": "bytes32"
       }
     ],
     "name": "TagCoinMinted",
@@ -516,6 +547,19 @@
   },
   {
     "inputs": [],
+    "name": "MAX_TAG_STRING_LENGTH_CEILING",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "NAME",
     "outputs": [
       {
@@ -529,51 +573,12 @@
   },
   {
     "inputs": [],
-    "name": "REWARD_ROLE_CHANNEL",
+    "name": "TAG_MIN_STRING_LENGTH_FLOOR",
     "outputs": [
       {
-        "internalType": "bytes32",
+        "internalType": "uint256",
         "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "REWARD_ROLE_CREATOR",
-    "outputs": [
-      {
-        "internalType": "bytes32",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "REWARD_ROLE_MINTER",
-    "outputs": [
-      {
-        "internalType": "bytes32",
-        "name": "",
-        "type": "bytes32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "REWARD_ROLE_PROTOCOL",
-    "outputs": [
-      {
-        "internalType": "bytes32",
-        "name": "",
-        "type": "bytes32"
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -593,81 +598,23 @@
     "type": "function"
   },
   {
-    "inputs": [],
-    "name": "clankerDevBuyExtension",
-    "outputs": [
+    "inputs": [
       {
         "internalType": "address",
-        "name": "",
+        "name": "_expected",
         "type": "address"
       }
     ],
-    "stateMutability": "view",
+    "name": "activateTagCoinLauncher",
+    "outputs": [],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
     "inputs": [],
-    "name": "clankerFactory",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "clankerHook",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "clankerLocker",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "clankerMevModule",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "clankerPairedToken",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
+    "name": "cancelTagCoinLauncherProposal",
+    "outputs": [],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -720,6 +667,13 @@
   },
   {
     "inputs": [],
+    "name": "disableTagCoinLauncher",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "ets",
     "outputs": [
       {
@@ -737,59 +691,6 @@
     "outputs": [
       {
         "internalType": "contract IETSAccessControls",
-        "name": "",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "getClankerConfig",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "factory",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "hook",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "pairedToken",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "locker",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "mevModule",
-            "type": "address"
-          }
-        ],
-        "internalType": "struct IETSToken.ClankerConfig",
-        "name": "",
-        "type": "tuple"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "getClankerDevBuyExtension",
-    "outputs": [
-      {
-        "internalType": "address",
         "name": "",
         "type": "address"
       }
@@ -905,31 +806,6 @@
         "internalType": "address payable",
         "name": "",
         "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [],
-    "name": "getRewardSlots",
-    "outputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "role",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint16",
-            "name": "bps",
-            "type": "uint16"
-          }
-        ],
-        "internalType": "struct IETSToken.RewardSlot[]",
-        "name": "",
-        "type": "tuple[]"
       }
     ],
     "stateMutability": "view",
@@ -1182,63 +1058,6 @@
   {
     "inputs": [
       {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "factory",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "hook",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "pairedToken",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "locker",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "mevModule",
-            "type": "address"
-          }
-        ],
-        "internalType": "struct IETSToken.ClankerConfig",
-        "name": "_config",
-        "type": "tuple"
-      },
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "role",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint16",
-            "name": "bps",
-            "type": "uint16"
-          }
-        ],
-        "internalType": "struct IETSToken.RewardSlot[]",
-        "name": "_slots",
-        "type": "tuple[]"
-      }
-    ],
-    "name": "initializeV2ClankerConfig",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "bytes32",
         "name": "",
         "type": "bytes32"
@@ -1271,6 +1090,28 @@
         "internalType": "address",
         "name": "_minter",
         "type": "address"
+      },
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "expectedLauncher",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "activationNonce",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes",
+            "name": "venueData",
+            "type": "bytes"
+          }
+        ],
+        "internalType": "struct IETSToken.TagCoinMint",
+        "name": "_mint",
+        "type": "tuple"
       }
     ],
     "name": "mintTagCoin",
@@ -1306,6 +1147,32 @@
   },
   {
     "inputs": [],
+    "name": "pendingTagCoinLauncher",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "_launcher",
+        "type": "address"
+      }
+    ],
+    "name": "proposeTagCoinLauncher",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "proxiableUUID",
     "outputs": [
       {
@@ -1333,108 +1200,12 @@
   {
     "inputs": [
       {
-        "components": [
-          {
-            "internalType": "address",
-            "name": "factory",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "hook",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "pairedToken",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "locker",
-            "type": "address"
-          },
-          {
-            "internalType": "address",
-            "name": "mevModule",
-            "type": "address"
-          }
-        ],
-        "internalType": "struct IETSToken.ClankerConfig",
-        "name": "_config",
-        "type": "tuple"
-      }
-    ],
-    "name": "setClankerConfig",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "_extension",
-        "type": "address"
-      }
-    ],
-    "name": "setClankerDevBuyExtension",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "contract IETS",
         "name": "_ets",
         "type": "address"
       }
     ],
     "name": "setETSCore",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "bytes32",
-            "name": "role",
-            "type": "bytes32"
-          },
-          {
-            "internalType": "uint16",
-            "name": "bps",
-            "type": "uint16"
-          }
-        ],
-        "internalType": "struct IETSToken.RewardSlot[]",
-        "name": "_slots",
-        "type": "tuple[]"
-      }
-    ],
-    "name": "setRewardSlots",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "_tagId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "address",
-        "name": "_coinAddress",
-        "type": "address"
-      }
-    ],
-    "name": "setTagCoinAddress",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -1463,6 +1234,32 @@
     "name": "setTagMinStringLength",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "tagCoinLauncher",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "tagCoinLauncherNonce",
+    "outputs": [
+      {
+        "internalType": "uint64",
+        "name": "",
+        "type": "uint64"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {
@@ -1517,60 +1314,6 @@
         "internalType": "bool",
         "name": "",
         "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "",
-        "type": "uint256"
-      }
-    ],
-    "name": "tagIdToTag",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "tagId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "originalInput",
-        "type": "string"
-      },
-      {
-        "internalType": "string",
-        "name": "displayVersion",
-        "type": "string"
-      },
-      {
-        "internalType": "string",
-        "name": "machineName",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "coinAddress",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "creator",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "channel",
-        "type": "address"
-      },
-      {
-        "internalType": "uint256",
-        "name": "timestamp",
-        "type": "uint256"
       }
     ],
     "stateMutability": "view",
