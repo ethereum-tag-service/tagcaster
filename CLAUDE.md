@@ -161,7 +161,7 @@ Each new record carries ETS Target Metadata v0 (`src/submitter/targetData.ts`, t
 
 ### Channel top-up
 
-Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of the channel in `TAGCASTER_CHANNEL_ADDRESS` (set in the timer unit; `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` on the 2026-11-25 contracts until the v2 cutover) is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
+Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of the channel in `TAGCASTER_CHANNEL_ADDRESS` (set in the timer unit: `0x067B5A74198B474Fe9381d1231E9595B98050179`, the "Tagcaster" channel on ETS Base Sepolia v2, since the cutover on 2026-12-18) is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
 
 On the VPS a systemd user timer runs it every 10 minutes (`~/.config/systemd/user/tagcaster-topup.{service,timer}`, not in this repo):
 
