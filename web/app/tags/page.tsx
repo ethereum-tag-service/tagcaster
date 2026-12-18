@@ -44,7 +44,7 @@ async function TagList() {
     <>
       <p className={styles.summary}>
         {plural(tags.length, "tag", "tags")} on Farcaster protocol
-        {since}, most used first. The number is how many casts used the tag.
+        {since}. The number is how many casts used the tag.
       </p>
       <ol className={styles.list}>
         {tags.map((t) => (
