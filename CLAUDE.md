@@ -9,7 +9,9 @@ Tagcaster is a Farcaster app built on [ETS](https://github.com/ethereum-tag-serv
 
 > **Target data**: each new record carries ETS Target Metadata v0 for its cast (`title`, `publishedAt`, `contentType`, `semanticType`), built and validated before signing (`tagcaster-u4g`). See [Target data](#target-data).
 
-This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. ETS code it needs is vendored under `src/vendor/` (see README).
+This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. ETS code it needs is vendored under `src/vendor/` (see README). The contracts and channel-api-types copies are from ETS `7ae6315d5cf16a8b726775044c89d9f58db539ad`, ETS Base Sepolia v2 (`tagcaster-qg3`).
+
+> **ETS v2** (deployed 2026-12-17): `applyTags` takes AuthorizedTagRequest version 2, whose last signed field is `requestSigner` (the signer key's address), under EIP-712 domain version `2`. Replay protection is `ETSChannel.requestHashConsumed(bytes32)`; the policy plugin no longer has `isRequestHashConsumed`. The cutover steps are in [docs/RUNBOOK.md](./docs/RUNBOOK.md#cutover-to-ets-base-sepolia-v2).
 
 ## Quick Reference
 
@@ -25,6 +27,7 @@ This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS 
 | `./scripts/deploy-flyio.sh staging` | Stage Fly.io secrets and deploy |
 | `node scripts/daily-check.mjs` | Read-only check of the live instance: balances, health, queue, last confirmed tx (runbook: `docs/RUNBOOK.md`) |
 | `node scripts/health-watch.mjs --dry-run` | Run the check and show what the Discord alert would say; sends nothing |
+| `with-secrets ets -- node scripts/setup-v2-channel.mjs` | Plan the v2 channel setup (txs 1–7) and the move of the 2026-11-25 channel's balance (8–9); sends nothing. `--execute` sends, with owner approval |
 | `cd web && corepack pnpm install --frozen-lockfile && corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build` | Viewer app gate (`web/`, own lockfile; CI job `web`) |
 
 ## Architecture
@@ -76,6 +79,10 @@ The write path is `src/submitter/`. The header of `src/submitter/submitter.ts` s
     ├── db-push.ts      # Legacy schema push (writes no migration journal); not used
     ├── dist-smoke.mjs  # Load the built dist/ graph under plain node (pnpm test:dist)
     ├── fork-test.sh    # Fork + Postgres integration tests
+    ├── topup-channel.mjs     # Channel top-up (VPS timer)
+    ├── daily-check.mjs       # Read-only check of the live instance
+    ├── health-watch.mjs      # Daily check → Discord on status change
+    ├── setup-v2-channel.mjs  # v2 channel setup, plan then --execute (tagcaster-qg3)
     └── deploy-flyio.sh # Fly.io deploy
 ```
 
@@ -141,7 +148,8 @@ Each new record carries ETS Target Metadata v0 (`src/submitter/targetData.ts`, t
 - Logs never contain the cast text or the title.
 - Built once, before planning and signing. The signed request stores the bytes; a rebroadcast never rebuilds them. `clientRequestId` depends on the cast hashes only.
 - Fees: ETS charges `targetDataFee` per record with target data (0.0001 ETH on Base Sepolia) plus `taggingFee` per tag (0.0001 ETH). A one-tag cast costs 0.0002 ETH; before `tagcaster-u4g` it cost 0.0001 ETH. The channel balance drains faster, so the top-up timer deposits more often.
-- Planning (`planRequests` in `src/submitter/request.ts`) reads `taggingFee` and `targetDataFee` from ETS core and `maxFeePerRequestWei` from the policy plugin (cached 60 s with the policy). Each request's estimated protocol fee stays within the lower of `TAGCASTER_MAX_TOTAL_FEE_WEI` and `maxFeePerRequestWei`, and its target data within 16,384 bytes; a record that does not fit starts the next request. The estimate excludes channel plugin fees; the channel's onchain quote decides, and a fee-ceiling revert pauses the submitter. A record that alone is over the ceiling with target data, and within it without, is sent with the empty envelope (`dropUnaffordableTargetData`, before signing; warning logged). With the live limits (10 records, 50 tags per request) the largest request is 0.006 ETH, under the 0.01 ETH ceiling. One envelope is under 700 bytes (cap 2,048).
+- Planning (`planRequests` in `src/submitter/request.ts`) reads `taggingFee` and `targetDataFee` from ETS core and `maxFeePerRequestWei` from the policy plugin (cached 60 s with the policy). Each request's estimated protocol fee stays within the lower of `TAGCASTER_MAX_TOTAL_FEE_WEI` and `maxFeePerRequestWei`, and its target data within 16,384 bytes; a record that does not fit starts the next request. The estimate excludes channel plugin fees; the channel's onchain quote decides, and a fee-ceiling revert pauses the submitter. A record that alone is over the ceiling with target data, and within it without, is sent with the empty envelope (`dropUnaffordableTargetData`, before signing; warning logged). With the v2 channel's limits (5 records, 5 tags per record, 25 tags per request) the largest request is 0.003 ETH, under the 0.01 ETH ceiling. One envelope is under 700 bytes (cap 2,048).
+- Gas: ETS v2's quoter rejects a request whose gas estimate is above 12,582,912 (`RequestOverGasBudget`). A tag new to ETS costs 325,000 of it, a record up to 477,336 with 2,048 bytes of target data, plus 1,600,000 per request. The limits keep the worst request (5 records, 25 new tags) at 12,111,680; the arithmetic is in `scripts/setup-v2-channel.mjs`. `RequestOverGasBudget` is a content error, not a pause: jobs from a multi-record request retry alone, and a record over the budget on its own fails.
 
 ### Cloud Deploy Note
 
@@ -153,7 +161,7 @@ Each new record carries ETS Target Metadata v0 (`src/submitter/targetData.ts`, t
 
 ### Channel top-up
 
-Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of channel `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
+Tagging fees and target-data fees come from the channel's ETH balance. `scripts/topup-channel.mjs` refills it: when the balance of the channel in `TAGCASTER_CHANNEL_ADDRESS` (set in the timer unit; `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` on the 2026-11-25 contracts until the v2 cutover) is below 0.03 ETH, it calls `deposit()` with 0.2 ETH from the funder wallet (`TOPUP_FUNDER_KEY`; on ACFS, `ETS_PLATFORM_KEY` = `0xd0883EC0d40106dbf99bB457A2a97e81444df026`). It refuses a deposit that would take that wallet's deposits to the channel above 0.5 ETH in the current UTC day, counted from `ChannelFunded` events onchain. `--dry-run` decides without sending. Each run prints one JSON line; exit 1 means an error or a refused deposit.
 
 On the VPS a systemd user timer runs it every 10 minutes (`~/.config/systemd/user/tagcaster-topup.{service,timer}`, not in this repo):
 
@@ -162,7 +170,7 @@ journalctl --user -u tagcaster-topup.service -o cat -n 20   # recent runs
 systemctl --user disable --now tagcaster-topup.timer        # stop automatic top-ups
 ```
 
-Owner-approved 2026-11-28 (`tagcaster-dw5`). Changing the threshold, amount, daily maximum or funder needs owner approval.
+Owner-approved 2026-11-28 (`tagcaster-dw5`). Repointing it to the v2 channel, with the same funder and limits, owner-approved 2026-12-18 (`tagcaster-qg3`). Changing the threshold, amount, daily maximum or funder needs owner approval.
 
 ### Migrations
 
@@ -183,7 +191,8 @@ Guard: if `public.tag_jobs` exists but `drizzle.__drizzle_migrations` does not, 
 2. **DirectSubmitter** cycle (supervised):
    - Drives every open signed request: wait on an in-flight tx, confirm if consumed, expire if provably dead, otherwise simulate and rebroadcast the same signed bytes.
    - Claims PENDING jobs (not deferred ones), drops hidden casts (below), resolves taggers and usernames, builds each record's target data, plans one request per tagger within the channel's limits and the fee ceiling, signs, persists, broadcasts, waits for the receipt.
-3. A consumed request (receipt, `isRequestHashConsumed`, or a `RequestHashAlreadyConsumed` revert) marks its jobs CONFIRMED.
+3. A consumed request (receipt, the channel's `requestHashConsumed`, or a `RequestHashAlreadyConsumed` revert) marks its jobs CONFIRMED.
+4. An open request for another channel or request version (one left on the 2026-11-25 contracts) is never driven: the submitter pauses with `ForeignOpenRequest` (`foreignRequestError` in `src/submitter/submitter.ts`).
 
 ### Hidden casts
 

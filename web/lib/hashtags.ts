@@ -11,6 +11,9 @@
  * - the result must be 2 to 32 UTF-8 bytes long including `#`, contain
  *   only letters, numbers, emoji, `_` and `-`, and not be only digits, `_`
  *   and `-`;
+ * - a joiner (U+200C, U+200D) must sit between two non-ASCII characters
+ *   that are not joiners (ETS v2), so `#a‍b` and a tag ending in a
+ *   joiner are not hashtags;
  * - its machine name is the text after `#`, lowercased.
  *
  * A valid hashtag links only when its machine name matches a tag written
@@ -64,8 +67,22 @@ function isValidHashtag(tag: string): boolean {
   const content = tag.slice(1);
   if (content.length === 0 || content.includes("#")) return false;
   if (!/^[\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u.test(content)) return false;
+  if (!joinersAreBetweenNonAscii(content)) return false;
   if (/^[\d_-]+$/.test(content)) return false;
   return true;
+}
+
+const isJoiner = (cp: number) => cp === 0x200c || cp === 0x200d;
+
+/**
+ * True when every joiner (U+200C ZWNJ, U+200D ZWJ) has a non-ASCII,
+ * non-joiner code point on both sides. ETSToken (ETS v2) rejects any other
+ * joiner, and the processor drops such a tag.
+ */
+function joinersAreBetweenNonAscii(content: string): boolean {
+  const cps = Array.from(content, (ch) => ch.codePointAt(0) ?? 0);
+  const joinable = (n: number | undefined) => n !== undefined && n >= 0x80 && !isJoiner(n);
+  return cps.every((cp, i) => !isJoiner(cp) || (joinable(cps[i - 1]) && joinable(cps[i + 1])));
 }
 
 /** Normalizes a machine name for comparison. */

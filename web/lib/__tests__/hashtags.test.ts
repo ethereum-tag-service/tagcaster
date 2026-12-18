@@ -74,6 +74,13 @@ describe("findHashtags (processor extraction rules)", () => {
     const text = `${ascii32} #${"a".repeat(32)} ${cjk31} ${cjk34} #明日は冬のみかんと柚子も発売日🍊`;
     expect(findHashtags(text).map((h) => h.text)).toEqual([ascii32, cjk31]);
   });
+
+  it("links a joiner only between two non-ASCII characters, like the processor and ETS v2", () => {
+    const ZWJ = "‍";
+    // Same text and result as src/utils/__tests__/hashtagExtractor.joiners.test.ts.
+    const text = `#a${ZWJ}b #${ZWJ}ab #👨${ZWJ} #👨${ZWJ}${ZWJ}👩 #👨${ZWJ}a #👨${ZWJ}👩 #ok`;
+    expect(findHashtags(text).map((h) => h.text)).toEqual([`#👨${ZWJ}👩`, "#ok"]);
+  });
 });
 
 describe("normalizeMachineName", () => {

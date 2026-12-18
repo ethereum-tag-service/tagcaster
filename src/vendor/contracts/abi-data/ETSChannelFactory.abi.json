@@ -82,6 +82,17 @@
     "inputs": [
       {
         "internalType": "address",
+        "name": "channel",
+        "type": "address"
+      }
+    ],
+    "name": "ChannelNotInitialized",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
         "name": "sender",
         "type": "address"
       }

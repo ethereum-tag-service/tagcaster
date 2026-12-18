@@ -27,7 +27,10 @@ export interface ChainGateway {
   /** Address that sends applyTags (msg.sender; SPONSORED funding mode). */
   readonly submitterAddress: Address;
   readPolicy(channel: Address): Promise<PolicySnapshot>;
-  /** Consumed state, read at `blockNumber` when given (so it is at least as fresh as that block). */
+  /**
+   * ETSChannel.requestHashConsumed(requestHash) on `channel`, read at
+   * `blockNumber` when given (so it is at least as fresh as that block).
+   */
   isRequestHashConsumed(channel: Address, requestHash: Hex, blockNumber?: bigint): Promise<boolean>;
   /** Hash of the tx whose RequestAuthorized(channel, requestHash) log consumed the request, if found. */
   findRequestAuthorizedTx(channel: Address, requestHash: Hex): Promise<Hex | undefined>;
@@ -143,11 +146,12 @@ export async function createViemChainGateway(
     },
 
     isRequestHashConsumed(ch, requestHash, blockNumber) {
+      // ETS v2: the channel marks request hashes consumed in its own storage.
       return publicClient.readContract({
-        address: policyAddress,
-        abi: channelApiPolicyAbi,
-        functionName: "isRequestHashConsumed",
-        args: [ch, requestHash],
+        address: ch,
+        abi: etsChannelAbi,
+        functionName: "requestHashConsumed",
+        args: [requestHash],
         ...(blockNumber !== undefined ? { blockNumber } : {}),
       });
     },

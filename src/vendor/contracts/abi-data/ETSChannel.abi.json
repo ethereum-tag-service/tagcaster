@@ -1,24 +1,19 @@
 [
   {
-    "inputs": [],
-    "stateMutability": "nonpayable",
-    "type": "constructor"
-  },
-  {
     "inputs": [
       {
-        "internalType": "address",
-        "name": "plugin",
+        "internalType": "contract IETSQuoter",
+        "name": "_quoter",
         "type": "address"
       },
       {
-        "internalType": "address",
-        "name": "tagger",
+        "internalType": "contract ISignatureVerifier",
+        "name": "_signatureVerifier",
         "type": "address"
       }
     ],
-    "name": "AccessGateDenied",
-    "type": "error"
+    "stateMutability": "nonpayable",
+    "type": "constructor"
   },
   {
     "inputs": [
@@ -58,6 +53,17 @@
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "caller",
+        "type": "address"
+      }
+    ],
+    "name": "CallerNotPendingOwner",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "ChannelApiPolicyCannotBeZero",
     "type": "error"
@@ -65,6 +71,49 @@
   {
     "inputs": [],
     "name": "ChannelApiPolicyNotConfigured",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "bytes32",
+        "name": "requestHash",
+        "type": "bytes32"
+      }
+    ],
+    "name": "ChannelApiPolicyRejectedRequest",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "length",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxLength",
+        "type": "uint256"
+      }
+    ],
+    "name": "ChannelDescriptionTooLong",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "length",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maxLength",
+        "type": "uint256"
+      }
+    ],
+    "name": "ChannelUrlTooLong",
     "type": "error"
   },
   {
@@ -110,8 +159,19 @@
     "type": "error"
   },
   {
-    "inputs": [],
-    "name": "DuplicateInReorder",
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "requiredWei",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "suppliedWei",
+        "type": "uint256"
+      }
+    ],
+    "name": "DirectFeeValueMismatch",
     "type": "error"
   },
   {
@@ -200,14 +260,8 @@
     "type": "error"
   },
   {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "plugin",
-        "type": "address"
-      }
-    ],
-    "name": "PluginAlreadyInstalled",
+    "inputs": [],
+    "name": "OwnershipTransferDisabled",
     "type": "error"
   },
   {
@@ -235,17 +289,6 @@
   {
     "inputs": [
       {
-        "internalType": "enum IETSChannel.HookType",
-        "name": "hookType",
-        "type": "uint8"
-      }
-    ],
-    "name": "PluginArrayLengthMismatch",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "address",
         "name": "plugin",
         "type": "address"
@@ -257,33 +300,6 @@
       }
     ],
     "name": "PluginInterfaceNotSupported",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "plugin",
-        "type": "address"
-      },
-      {
-        "internalType": "enum IETSChannel.HookType",
-        "name": "hookType",
-        "type": "uint8"
-      }
-    ],
-    "name": "PluginInterfaceNotSupported",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "address",
-        "name": "plugin",
-        "type": "address"
-      }
-    ],
-    "name": "PluginNotInstalled",
     "type": "error"
   },
   {
@@ -378,6 +394,38 @@
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "paidWei",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "quotedWei",
+        "type": "uint256"
+      }
+    ],
+    "name": "RequestFeeExceedsQuote",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "channel",
+        "type": "address"
+      },
+      {
+        "internalType": "bytes32",
+        "name": "requestHash",
+        "type": "bytes32"
+      }
+    ],
+    "name": "RequestHashAlreadyConsumed",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "SignatureInvalid",
     "type": "error"
@@ -464,6 +512,11 @@
   },
   {
     "inputs": [],
+    "name": "TaggerCannotBeZero",
+    "type": "error"
+  },
+  {
+    "inputs": [],
     "name": "UnpausingNotPermitted",
     "type": "error"
   },
@@ -487,6 +540,17 @@
       }
     ],
     "name": "UnsupportedRequestVersion",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "suppliedWei",
+        "type": "uint256"
+      }
+    ],
+    "name": "ValueNotAccepted",
     "type": "error"
   },
   {
@@ -548,6 +612,25 @@
         "internalType": "address",
         "name": "channelAddress",
         "type": "address"
+      },
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "pendingOwner",
+        "type": "address"
+      }
+    ],
+    "name": "ChannelOwnerChangeStarted",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "address",
+        "name": "channelAddress",
+        "type": "address"
       }
     ],
     "name": "ChannelOwnerChanged",
@@ -564,6 +647,25 @@
       }
     ],
     "name": "ChannelPauseToggledByOwner",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "channelUrl",
+        "type": "string"
+      },
+      {
+        "indexed": false,
+        "internalType": "string",
+        "name": "channelDescription",
+        "type": "string"
+      }
+    ],
+    "name": "ChannelProfileSet",
     "type": "event"
   },
   {
@@ -727,10 +829,6 @@
     "type": "event"
   },
   {
-    "stateMutability": "payable",
-    "type": "fallback"
-  },
-  {
     "inputs": [],
     "name": "IID_IETSCHANNEL",
     "outputs": [
@@ -738,6 +836,32 @@
         "internalType": "bytes4",
         "name": "",
         "type": "bytes4"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_CHANNEL_DESCRIPTION_BYTES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_CHANNEL_URL_BYTES",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
       }
     ],
     "stateMutability": "view",
@@ -767,6 +891,13 @@
       }
     ],
     "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "acceptOwnership",
+    "outputs": [],
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -827,6 +958,11 @@
             "internalType": "uint64",
             "name": "policyRevision",
             "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "requestSigner",
+            "type": "address"
           }
         ],
         "internalType": "struct IETSChannel.AuthorizedTagRequest",
@@ -960,7 +1096,33 @@
   },
   {
     "inputs": [],
+    "name": "channelDescription",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "channelName",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "channelUrl",
     "outputs": [
       {
         "internalType": "string",
@@ -1030,25 +1192,6 @@
       }
     ],
     "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "string",
-        "name": "_tag",
-        "type": "string"
-      }
-    ],
-    "name": "createAndMintTagCoin",
-    "outputs": [
-      {
-        "internalType": "address",
-        "name": "coinAddress",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -1138,7 +1281,33 @@
   },
   {
     "inputs": [],
+    "name": "getChannelDescription",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "getChannelName",
+    "outputs": [
+      {
+        "internalType": "string",
+        "name": "",
+        "type": "string"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "getChannelUrl",
     "outputs": [
       {
         "internalType": "string",
@@ -1193,11 +1362,11 @@
     "outputs": [
       {
         "internalType": "uint256[]",
-        "name": "_tagIds",
+        "name": "tagIds",
         "type": "uint256[]"
       }
     ],
-    "stateMutability": "payable",
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -1353,6 +1522,28 @@
         "internalType": "uint256",
         "name": "_tagId",
         "type": "uint256"
+      },
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "expectedLauncher",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "activationNonce",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes",
+            "name": "venueData",
+            "type": "bytes"
+          }
+        ],
+        "internalType": "struct IETSToken.TagCoinMint",
+        "name": "_mint",
+        "type": "tuple"
       }
     ],
     "name": "mintTagCoin",
@@ -1394,6 +1585,19 @@
         "internalType": "bool",
         "name": "",
         "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "pendingOwner",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
       }
     ],
     "stateMutability": "view",
@@ -1470,6 +1674,11 @@
             "internalType": "uint64",
             "name": "policyRevision",
             "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "requestSigner",
+            "type": "address"
           }
         ],
         "internalType": "struct IETSChannel.AuthorizedTagRequest",
@@ -1560,6 +1769,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "quoter",
+    "outputs": [
+      {
+        "internalType": "contract IETSQuoter",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",
@@ -1630,6 +1852,11 @@
             "internalType": "uint64",
             "name": "policyRevision",
             "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "requestSigner",
+            "type": "address"
           }
         ],
         "internalType": "struct IETSChannel.AuthorizedTagRequest",
@@ -1739,7 +1966,7 @@
     "inputs": [],
     "name": "renounceOwnership",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "pure",
     "type": "function"
   },
   {
@@ -1818,6 +2045,11 @@
             "internalType": "uint64",
             "name": "policyRevision",
             "type": "uint64"
+          },
+          {
+            "internalType": "address",
+            "name": "requestSigner",
+            "type": "address"
           }
         ],
         "internalType": "struct IETSChannel.AuthorizedTagRequest",
@@ -1926,12 +2158,49 @@
   {
     "inputs": [
       {
+        "internalType": "bytes32",
+        "name": "",
+        "type": "bytes32"
+      }
+    ],
+    "name": "requestHashConsumed",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "contract IChannelApiPolicy",
         "name": "_channelApiPolicy",
         "type": "address"
       }
     ],
     "name": "setChannelApiPolicy",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "string",
+        "name": "_channelUrl",
+        "type": "string"
+      },
+      {
+        "internalType": "string",
+        "name": "_channelDescription",
+        "type": "string"
+      }
+    ],
+    "name": "setChannelProfile",
     "outputs": [],
     "stateMutability": "nonpayable",
     "type": "function"
@@ -1968,6 +2237,19 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "signatureVerifier",
+    "outputs": [
+      {
+        "internalType": "contract ISignatureVerifier",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "bytes4",
@@ -1990,13 +2272,13 @@
     "inputs": [
       {
         "internalType": "address",
-        "name": "newOwner",
+        "name": "",
         "type": "address"
       }
     ],
     "name": "transferOwnership",
     "outputs": [],
-    "stateMutability": "nonpayable",
+    "stateMutability": "pure",
     "type": "function"
   },
   {

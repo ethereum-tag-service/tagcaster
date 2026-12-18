@@ -35,7 +35,8 @@ A Farcaster app built on ETS: writes each hashtagged cast to ETS as a tagging re
 - Signs it as the channel's authorized signer (ASSERTED) and persists it in `signed_requests` before broadcasting
 - Sends `ETSChannel.applyTags` from Tagcaster's wallet (SPONSORED), one tx in flight, and confirms by receipt
 - Rebroadcasts the same signed request after an ambiguous failure; re-batches only when the request is provably dead (deadline passed and the hash not consumed)
-- Pauses on funds and policy errors; fails only the culprit job on content errors
+- Pauses on funds and policy errors; fails only the culprit job on content errors (including the ETS v2 tag-character errors `ControlCharacterInTag`, `DisallowedCharacterInTag`, `InvalidUtf8InTag`)
+- Never drives an open signed request for another channel or another request version: the submitter pauses (`ForeignOpenRequest`) until an operator resolves it (`docs/RUNBOOK.md`, "Cutover to ETS Base Sepolia v2")
 
 ## Hidden casts
 
@@ -88,7 +89,7 @@ Each `applyTags` input written since `tagcaster-u4g` carries an ETS Target Metad
 - Farcaster Hub event stream subscription (`MERGE_MESSAGE` events).
 - Neynar API for fid → address and username resolution.
 - Farcaster app API (`FARCASTER_APP_API_URL`, `/v2/thread-casts`) for cast visibility.
-- ETSChannel `applyTags` and `ets`, ChannelApiPolicyPlugin reads (`policyRevision`, request limits, `maxFeePerRequestWei`, `isRequestHashConsumed`, `RequestAuthorized` logs), ETS core reads (`taggingFee`, `targetDataFee`).
+- ETSChannel `applyTags` (AuthorizedTagRequest version 2: `requestSigner` is the last signed field, EIP-712 domain version `2`), `ets`, `channelApiPolicy` and `requestHashConsumed`; ChannelApiPolicyPlugin reads (`policyRevision`, request limits, `maxFeePerRequestWei`, `RequestAuthorized` logs); ETS core reads (`taggingFee`, `targetDataFee`). ETS Base Sepolia v2 (deployment `baseSepolia-v2`, 2026-12-17).
 - Postgres:
   - `tag_jobs`: `PENDING` → `SUBMITTED` → `CONFIRMED` | `FAILED_FINAL` | `SKIPPED` (`FAILED_RETRY` appears only on legacy rows). Nullable target-data sources: `author_username`, `cast_text`, `cast_timestamp`. Nullable `not_before` (migration `0005`): a `PENDING` job is not claimed before it. Nullable `visibility_passed_at` (migration `0005`): set when the job passed the hidden-cast check
   - `signed_requests`: `SIGNED` → `BROADCAST` → `CONFIRMED` | `PARKED` → `EXPIRED`
@@ -113,7 +114,7 @@ Each `applyTags` input written since `tagcaster-u4g` carries an ETS Target Metad
 
 ## Dependencies
 
-- Vendored ETS code in `src/vendor/` (channel-api-types, config, contracts deployments and ABIs) from ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. No `@ethereum-tag-service/*` package dependencies.
+- Vendored ETS code in `src/vendor/`: channel-api-types and the contracts deployments and ABIs from ETS commit `7ae6315d5cf16a8b726775044c89d9f58db539ad` (Base Sepolia v2); config from ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6` (its Base Sepolia settings are unchanged at `7ae6315`). No `@ethereum-tag-service/*` package dependencies.
 - ETS chain contracts: the Tagcaster ETSChannel and its ChannelApiPolicyPlugin.
 - Postgres (Drizzle ORM) for the job queue, signed requests and hub cursor.
 

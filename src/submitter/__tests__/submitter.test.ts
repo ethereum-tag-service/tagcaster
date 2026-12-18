@@ -34,7 +34,13 @@ import type { CastVisibility, CastVisibilityChecker } from "../castVisibility.js
 import { type ChainGateway, PolicyCache, type ReceiptStatus } from "../chain.js";
 import { StaticTaggerResolver } from "../resolver.js";
 import type { SubmitterStore } from "../store.js";
-import { DirectSubmitter, type SubmitterConfig, recheckDelaySeconds } from "../submitter.js";
+import {
+  DirectSubmitter,
+  FOREIGN_OPEN_REQUEST,
+  type SubmitterConfig,
+  foreignRequestError,
+  recheckDelaySeconds,
+} from "../submitter.js";
 import type { PolicySnapshot, SignedRequest, StoredSignedRequest, TaggerResolution } from "../types.js";
 
 const SIGNER = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
@@ -784,6 +790,57 @@ describe("round 3: resolution outages pause; only definitive no-address counts, 
   });
 });
 
+describe("cutover guard: open requests for another channel or request version (tagcaster-qg3)", () => {
+  const OLD_CHANNEL = getAddress("0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322");
+
+  it("signs requestVersion 2 with the signer as requestSigner", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    await submitter.runCycle();
+    expect(store.only().request).toMatchObject({ requestVersion: 2, requestSigner: SIGNER.address });
+  });
+
+  it("an open request on another channel pauses the submitter; nothing is read, sent or released", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.sendSteps = [new Error("timeout")];
+    await expect(makeSubmitter({ channel: OLD_CHANNEL }).runCycle()).rejects.toThrow("timeout");
+    const open = store.only();
+    expect(open).toMatchObject({ channel: OLD_CHANNEL, status: "SIGNED" });
+    store.addJob("c2", 2, ["#b"]);
+    chain.calls = [];
+
+    const result = await submitter.runCycle();
+
+    expect(result).toMatchObject({ kind: "paused", error: { kind: "pause", name: FOREIGN_OPEN_REQUEST } });
+    expect(chain.sent).toHaveLength(1);
+    expect(chain.calls).toEqual([]);
+    expect(store.only()).toMatchObject({ requestHash: open.requestHash, status: "SIGNED" });
+    expect(store.job("c1")).toMatchObject({ status: "PENDING", batchId: open.requestHash });
+    expect(store.job("c2").status).toBe("PENDING");
+  });
+
+  it("an open request of request version 1 on this channel pauses the submitter", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.sendSteps = [new Error("timeout")];
+    await expect(submitter.runCycle()).rejects.toThrow("timeout");
+    const open = store.only();
+    store.requests.set(open.requestHash, { ...open, request: { ...open.request, requestVersion: 1 } as never });
+
+    const result = await submitter.runCycle();
+
+    expect(result).toMatchObject({ kind: "paused", error: { name: FOREIGN_OPEN_REQUEST } });
+    expect(chain.sent).toHaveLength(1);
+  });
+
+  it("foreignRequestError accepts this channel in any letter case at version 2", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.sendSteps = [new Error("timeout")];
+    await expect(submitter.runCycle()).rejects.toThrow("timeout");
+    const open = store.only();
+    expect(foreignRequestError(open, CHANNEL.toLowerCase() as Hex)).toBeUndefined();
+    expect(foreignRequestError(open, OLD_CHANNEL)?.message).toContain(OLD_CHANNEL);
+  });
+});
+
 describe("fix 4: block first, then consumed pinned at that block", () => {
   it("reads latestBlock before consumed and pins the consumed read to it", async () => {
     store.addJob("c1", 1, ["#a"]);
@@ -972,6 +1029,39 @@ describe("request-specific errors", () => {
     chain.blockTimestamp += DEADLINE_SECONDS + 1;
     await submitter.runCycle();
     expect(store.job("c2").status).toBe("FAILED_FINAL");
+  });
+
+  const overGasBudget = () => revertError("RequestOverGasBudget", [15_468_000n, 12_582_912n]);
+
+  it("RequestOverGasBudget on a multi-record request does not pause; its records retry alone and land", async () => {
+    store.addJob("c1", 1, ["#a", "#b", "#c"]);
+    store.addJob("c2", 1, ["#d", "#e", "#f"]);
+    chain.simulateSteps = [overGasBudget()];
+    const outcome = await submitter.runCycle();
+    expect(outcome.kind).not.toBe("paused");
+    expect(store.only()).toMatchObject({ jobIds: ["c1", "c2"], status: "PARKED", penalize: true });
+    expect(chain.sent).toHaveLength(0);
+
+    passDeadline();
+    clock = NOW_MS + (DEADLINE_SECONDS + 1) * 1000;
+    await submitter.runCycle();
+    expect(store.job("c1")).toMatchObject({ status: "CONFIRMED", attemptCount: 1 });
+    expect(store.job("c2")).toMatchObject({ status: "CONFIRMED", attemptCount: 1 });
+    const alone = [...store.requests.values()].filter((r) => r.status === "CONFIRMED");
+    expect(alone.map((r) => r.jobIds)).toEqual([["c1"], ["c2"]]);
+  });
+
+  it("RequestOverGasBudget on a lone record fails that job as a content error", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.simulateSteps = [overGasBudget()];
+    const outcome = await submitter.runCycle();
+    expect(outcome.kind).not.toBe("paused");
+    expect(store.only()).toMatchObject({ status: "PARKED", penalize: true });
+
+    passDeadline();
+    await submitter.runCycle();
+    expect(store.job("c1")).toMatchObject({ status: "FAILED_FINAL" });
+    expect(store.job("c1").lastError).toMatch(/RequestOverGasBudget/);
   });
 });
 

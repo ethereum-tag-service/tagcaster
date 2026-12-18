@@ -1,14 +1,18 @@
 /**
  * Hashtag Extraction & Validation
  *
- * Replicates the exact validation rules from the ETS smart contract (ETSToken.sol):
+ * Every extracted tag passes ETSToken's checks (ETS Base Sepolia v2):
  * - Must start with #
- * - Length between 2 and 32 UTF-8 bytes (including #); ETS checks bytes(tag).length
+ * - At least 2 UTF-8 bytes (including #); ETS checks bytes(tag).length
  * - No spaces allowed
  * - No additional # characters after the first
  * - Must contain at least one non-digit character (no numeric-only tags like #123)
+ * - A joiner (U+200C, U+200D) only between two non-ASCII, non-joiner code
+ *   points. A tag ending in a joiner is dropped, not trimmed.
  *
- * Tagcaster extraction rules (simplified):
+ * Tagcaster extraction rules (stricter than ETS):
+ * - At most 32 UTF-8 bytes (including #). This is Tagcaster's own cap; v2's
+ *   tagMaxStringLength is 64.
  * - Whitespace boundary: Must be preceded by whitespace or start of text
  * - Alphanumeric + emoji only: Letters, numbers, hyphens, underscores, emoji
  * - No punctuation: Reject !, ?, +, commas, quotes, etc.
@@ -22,9 +26,8 @@
 
 import type { ExtractedHashtag } from "../types/index.js";
 
-// ETS contract constants (from ETSToken initialization)
-const TAG_MIN_STRING_LENGTH = 2; // Minimum UTF-8 bytes, including #
-const TAG_MAX_STRING_LENGTH = 32; // Maximum UTF-8 bytes, including #
+const TAG_MIN_STRING_LENGTH = 2; // Minimum UTF-8 bytes, including # (ETSToken tagMinStringLength)
+const TAG_MAX_STRING_LENGTH = 32; // Maximum UTF-8 bytes, including #: Tagcaster's cap (ETSToken v2 allows 64)
 
 /**
  * Tests if the JavaScript engine supports lookbehind assertions.
@@ -97,6 +100,23 @@ export function stripTrailingPunctuation(tag: string): string {
   return tag.replace(/[^\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u, "");
 }
 
+const isJoiner = (cp: number) => cp === 0x200c || cp === 0x200d;
+
+/**
+ * True when every joiner (U+200C, U+200D) in `content` (the tag after "#")
+ * has a non-ASCII, non-joiner code point on both sides, as ETSToken requires.
+ */
+export function joinersAreBetweenNonAscii(content: string): boolean {
+  const cps = Array.from(content, (ch) => ch.codePointAt(0) ?? 0);
+  return cps.every((cp, i) => {
+    if (!isJoiner(cp)) return true;
+    const before = cps[i - 1];
+    const after = cps[i + 1];
+    const joinable = (n: number | undefined) => n !== undefined && n >= 0x80 && !isJoiner(n);
+    return joinable(before) && joinable(after);
+  });
+}
+
 /**
  * Validates a hashtag according to simplified Tagcaster rules.
  *
@@ -110,6 +130,7 @@ export function stripTrailingPunctuation(tag: string): string {
  * - All other punctuation (!, ?, +, commas, quotes, etc.)
  * - Numeric-only tags (must have at least one letter or emoji)
  * - Too short (<2 UTF-8 bytes) or too long (>32 UTF-8 bytes), including #
+ * - A joiner (ZWJ) that is not between two non-ASCII characters (ETS v2)
  *
  * @param tag - The hashtag string to validate (should include #)
  * @returns true if valid according to Tagcaster rules
@@ -141,6 +162,13 @@ export function isValidHashtag(tag: string): boolean {
     return false;
   }
   if (!/^[\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u.test(content)) {
+    return false;
+  }
+
+  // ETSToken (ETS v2) accepts a joiner (U+200C ZWNJ, U+200D ZWJ) only between
+  // two non-ASCII code points that are not joiners (emoji ZWJ sequences, Indic
+  // scripts). Anywhere else it reverts DisallowedCharacterInTag.
+  if (!joinersAreBetweenNonAscii(content)) {
     return false;
   }
 

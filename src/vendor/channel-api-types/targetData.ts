@@ -1,7 +1,7 @@
 /**
  * Vendored from https://github.com/ethereum-tag-service/ets
  *   source: packages/channel-api-types/src/targetData.ts
- *   commit: b713845e208a56a45bc5f79c54fc5969001032a6
+ *   commit: 7ae6315d5cf16a8b726775044c89d9f58db539ad
  * Unmodified copy. Do not edit here; re-vendor from the source path.
  */
 

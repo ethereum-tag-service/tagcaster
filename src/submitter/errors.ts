@@ -57,6 +57,13 @@ const PAUSE_ERRORS = new Set([
   "SubmitterNotAuthorized",
   "SubmitterExpired",
   "SubmitterEmergencyDisabled",
+  // ETS v2: the policy refused a request the channel passed it; value sent
+  // with a sponsored request; a request that paid more than its quote; the
+  // protocol paused. Channel-wide, never one request's content.
+  "ChannelApiPolicyRejectedRequest",
+  "ValueNotAccepted",
+  "RequestFeeExceedsQuote",
+  "ProtocolPaused",
 ]);
 
 const LIMIT_ERRORS = new Set([
@@ -81,6 +88,10 @@ const REQUEST_ERRORS = new Set([
   "SpacesInTag",
   "TagContainsPrefix",
   "TagMustStartWithHash",
+  // ETSToken tag-character rules (ETS v2)
+  "ControlCharacterInTag",
+  "DisallowedCharacterInTag",
+  "InvalidUtf8InTag",
   // ETS core input validation
   "NoTagsSupplied",
   "DuplicateTagInInput",
@@ -89,10 +100,17 @@ const REQUEST_ERRORS = new Set([
   "TargetDataSizeExceeded",
   "TargetDataBatchSizeExceeded",
   "ProvenanceFloorViolated",
+  "TooManyTagsInRecord",
   // ETSTarget
   "EmptyTarget",
+  "TargetURITooLong",
   // ETSChannel: payload does not match the signed inputsHash
   "InputsHashMismatch",
+  // ETS v2 quoter: the request's gas estimate is above REQUEST_GAS_BUDGET.
+  // It depends on the batch (records, tags, tags new to ETS, URI and data
+  // bytes), not on the channel: jobs from a multi-record request retry
+  // alone, and a record over the budget on its own fails.
+  "RequestOverGasBudget",
 ]);
 
 export function classifyErrorName(name: string): RevertClass {

@@ -94,6 +94,22 @@
     "inputs": [
       {
         "internalType": "uint256",
+        "name": "fee",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "maximum",
+        "type": "uint256"
+      }
+    ],
+    "name": "FeeAboveMaximum",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "uint256",
         "name": "tagId",
         "type": "uint256"
       }
@@ -120,17 +136,6 @@
       }
     ],
     "name": "InvalidTargetDataEnvelope",
-    "type": "error"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "targetId",
-        "type": "uint256"
-      }
-    ],
-    "name": "InvalidTargetId",
     "type": "error"
   },
   {
@@ -168,6 +173,11 @@
       }
     ],
     "name": "NotAuthorizedChannel",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "ProtocolPaused",
     "type": "error"
   },
   {
@@ -263,8 +273,56 @@
     "type": "error"
   },
   {
+    "inputs": [
+      {
+        "internalType": "uint256",
+        "name": "taggingRecordId",
+        "type": "uint256"
+      },
+      {
+        "internalType": "uint256",
+        "name": "tagCount",
+        "type": "uint256"
+      }
+    ],
+    "name": "TooManyTagsInRecord",
+    "type": "error"
+  },
+  {
     "inputs": [],
     "name": "TransferFailed",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "usageVault",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "vaultCore",
+        "type": "address"
+      }
+    ],
+    "name": "UsageVaultCoreMismatch",
+    "type": "error"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "address",
+        "name": "usageVault",
+        "type": "address"
+      }
+    ],
+    "name": "UsageVaultNotContract",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "UsageVaultNotSet",
     "type": "error"
   },
   {
@@ -365,6 +423,19 @@
     "inputs": [
       {
         "indexed": false,
+        "internalType": "address",
+        "name": "account",
+        "type": "address"
+      }
+    ],
+    "name": "Paused",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": false,
         "internalType": "uint256",
         "name": "platformPercentage",
         "type": "uint256"
@@ -448,7 +519,7 @@
       {
         "indexed": false,
         "internalType": "uint256",
-        "name": "amount",
+        "name": "etsAmount",
         "type": "uint256"
       },
       {
@@ -456,52 +527,15 @@
         "internalType": "uint256",
         "name": "tagCount",
         "type": "uint256"
+      },
+      {
+        "indexed": false,
+        "internalType": "uint256",
+        "name": "usageAmount",
+        "type": "uint256"
       }
     ],
     "name": "TaggingFeesAccrued",
-    "type": "event"
-  },
-  {
-    "anonymous": false,
-    "inputs": [
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "taggingRecordId",
-        "type": "uint256"
-      },
-      {
-        "indexed": false,
-        "internalType": "uint256[]",
-        "name": "tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "indexed": true,
-        "internalType": "uint256",
-        "name": "targetId",
-        "type": "uint256"
-      },
-      {
-        "indexed": false,
-        "internalType": "string",
-        "name": "recordType",
-        "type": "string"
-      },
-      {
-        "indexed": true,
-        "internalType": "address",
-        "name": "channel",
-        "type": "address"
-      },
-      {
-        "indexed": false,
-        "internalType": "address",
-        "name": "tagger",
-        "type": "address"
-      }
-    ],
-    "name": "TaggingRecordCreated",
     "type": "event"
   },
   {
@@ -626,6 +660,19 @@
     "anonymous": false,
     "inputs": [
       {
+        "indexed": false,
+        "internalType": "address",
+        "name": "account",
+        "type": "address"
+      }
+    ],
+    "name": "Unpaused",
+    "type": "event"
+  },
+  {
+    "anonymous": false,
+    "inputs": [
+      {
         "indexed": true,
         "internalType": "address",
         "name": "implementation",
@@ -636,8 +683,47 @@
     "type": "event"
   },
   {
+    "anonymous": false,
+    "inputs": [
+      {
+        "indexed": true,
+        "internalType": "address",
+        "name": "usageVault",
+        "type": "address"
+      }
+    ],
+    "name": "UsageVaultSet",
+    "type": "event"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_TAGGING_FEE",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
     "inputs": [],
     "name": "MAX_TAGGING_INPUTS_PER_TX",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_TAGS_PER_RECORD",
     "outputs": [
       {
         "internalType": "uint256",
@@ -664,6 +750,19 @@
   {
     "inputs": [],
     "name": "MAX_TARGET_DATA_BYTES_PER_TX",
+    "outputs": [
+      {
+        "internalType": "uint256",
+        "name": "",
+        "type": "uint256"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "MAX_TARGET_DATA_FEE",
     "outputs": [
       {
         "internalType": "uint256",
@@ -730,62 +829,6 @@
       }
     ],
     "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "_taggingRecordId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "appendTags",
-    "outputs": [],
-    "stateMutability": "payable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address payable",
-        "name": "_tagger",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      }
-    ],
-    "name": "applyTagsWithCompositeKey",
-    "outputs": [],
-    "stateMutability": "payable",
     "type": "function"
   },
   {
@@ -930,55 +973,6 @@
       }
     ],
     "name": "computeTaggingFee",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "fee",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256",
-        "name": "tagCount",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      },
-      {
-        "internalType": "enum IETS.TaggingAction",
-        "name": "_action",
-        "type": "uint8"
-      }
-    ],
-    "name": "computeTaggingFeeFromCompositeKey",
     "outputs": [
       {
         "internalType": "uint256",
@@ -1153,58 +1147,6 @@
   {
     "inputs": [
       {
-        "internalType": "string",
-        "name": "_tag",
-        "type": "string"
-      },
-      {
-        "internalType": "address payable",
-        "name": "_creator",
-        "type": "address"
-      }
-    ],
-    "name": "createTag",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "tagId",
-        "type": "uint256"
-      }
-    ],
-    "stateMutability": "payable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "createTaggingRecord",
-    "outputs": [],
-    "stateMutability": "payable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
         "internalType": "address payable",
         "name": "_account",
         "type": "address"
@@ -1275,7 +1217,7 @@
         "type": "uint256"
       }
     ],
-    "stateMutability": "payable",
+    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -1320,141 +1262,11 @@
     "inputs": [
       {
         "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "getTaggingRecordFromCompositeKey",
-    "outputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "tagger",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
         "name": "_id",
         "type": "uint256"
       }
     ],
     "name": "getTaggingRecordFromId",
-    "outputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "tagger",
-        "type": "address"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "string",
-            "name": "targetURI",
-            "type": "string"
-          },
-          {
-            "internalType": "string[]",
-            "name": "tagStrings",
-            "type": "string[]"
-          },
-          {
-            "internalType": "string",
-            "name": "recordType",
-            "type": "string"
-          },
-          {
-            "internalType": "uint16",
-            "name": "targetDataVersion",
-            "type": "uint16"
-          },
-          {
-            "internalType": "bytes",
-            "name": "targetData",
-            "type": "bytes"
-          }
-        ],
-        "internalType": "struct IETS.TaggingRecordRawInput",
-        "name": "_rawInput",
-        "type": "tuple"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "getTaggingRecordFromRawInput",
     "outputs": [
       {
         "internalType": "uint256[]",
@@ -1529,6 +1341,28 @@
         "internalType": "address",
         "name": "_minter",
         "type": "address"
+      },
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "expectedLauncher",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "activationNonce",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes",
+            "name": "venueData",
+            "type": "bytes"
+          }
+        ],
+        "internalType": "struct IETSToken.TagCoinMint",
+        "name": "_mint",
+        "type": "tuple"
       }
     ],
     "name": "mintTagCoin",
@@ -1563,6 +1397,26 @@
   },
   {
     "inputs": [],
+    "name": "pause",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "paused",
+    "outputs": [
+      {
+        "internalType": "bool",
+        "name": "",
+        "type": "bool"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "proxiableUUID",
     "outputs": [
       {
@@ -1572,143 +1426,6 @@
       }
     ],
     "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "string",
-            "name": "targetURI",
-            "type": "string"
-          },
-          {
-            "internalType": "string[]",
-            "name": "tagStrings",
-            "type": "string[]"
-          },
-          {
-            "internalType": "string",
-            "name": "recordType",
-            "type": "string"
-          },
-          {
-            "internalType": "uint16",
-            "name": "targetDataVersion",
-            "type": "uint16"
-          },
-          {
-            "internalType": "bytes",
-            "name": "targetData",
-            "type": "bytes"
-          }
-        ],
-        "internalType": "struct IETS.TaggingRecordRawInput[]",
-        "name": "_inputs",
-        "type": "tuple[]"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      },
-      {
-        "internalType": "enum IETS.TaggingAction",
-        "name": "_action",
-        "type": "uint8"
-      },
-      {
-        "internalType": "enum IETS.AttributionMode",
-        "name": "_attributionMode",
-        "type": "uint8"
-      }
-    ],
-    "name": "quoteTaggingRequestFromRawInput",
-    "outputs": [
-      {
-        "internalType": "uint256",
-        "name": "protocolFee",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint32",
-        "name": "recordCount",
-        "type": "uint32"
-      },
-      {
-        "internalType": "uint32",
-        "name": "totalTags",
-        "type": "uint32"
-      },
-      {
-        "internalType": "uint32",
-        "name": "maxTagsPerRecordSeen",
-        "type": "uint32"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "_taggingRecordId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "removeTags",
-    "outputs": [],
-    "stateMutability": "nonpayable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address payable",
-        "name": "_tagger",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      }
-    ],
-    "name": "removeTagsWithCompositeKey",
-    "outputs": [],
-    "stateMutability": "nonpayable",
     "type": "function"
   },
   {
@@ -1812,62 +1529,6 @@
       }
     ],
     "name": "removeTagsWithRawInputAndMode",
-    "outputs": [],
-    "stateMutability": "payable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "_taggingRecordId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "replaceTags",
-    "outputs": [],
-    "stateMutability": "payable",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256[]",
-        "name": "_tagIds",
-        "type": "uint256[]"
-      },
-      {
-        "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address payable",
-        "name": "_tagger",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      }
-    ],
-    "name": "replaceTagsWithCompositeKey",
     "outputs": [],
     "stateMutability": "payable",
     "type": "function"
@@ -2019,6 +1680,19 @@
   {
     "inputs": [
       {
+        "internalType": "contract IUsageVault",
+        "name": "_usageVault",
+        "type": "address"
+      }
+    ],
+    "name": "setUsageVault",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
         "internalType": "uint256",
         "name": "",
         "type": "uint256"
@@ -2080,96 +1754,6 @@
       }
     ],
     "name": "taggingRecordExists",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "internalType": "uint256",
-        "name": "_targetId",
-        "type": "uint256"
-      },
-      {
-        "internalType": "string",
-        "name": "_recordType",
-        "type": "string"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "taggingRecordExistsByCompositeKey",
-    "outputs": [
-      {
-        "internalType": "bool",
-        "name": "",
-        "type": "bool"
-      }
-    ],
-    "stateMutability": "view",
-    "type": "function"
-  },
-  {
-    "inputs": [
-      {
-        "components": [
-          {
-            "internalType": "string",
-            "name": "targetURI",
-            "type": "string"
-          },
-          {
-            "internalType": "string[]",
-            "name": "tagStrings",
-            "type": "string[]"
-          },
-          {
-            "internalType": "string",
-            "name": "recordType",
-            "type": "string"
-          },
-          {
-            "internalType": "uint16",
-            "name": "targetDataVersion",
-            "type": "uint16"
-          },
-          {
-            "internalType": "bytes",
-            "name": "targetData",
-            "type": "bytes"
-          }
-        ],
-        "internalType": "struct IETS.TaggingRecordRawInput",
-        "name": "_rawInput",
-        "type": "tuple"
-      },
-      {
-        "internalType": "address",
-        "name": "_channel",
-        "type": "address"
-      },
-      {
-        "internalType": "address",
-        "name": "_tagger",
-        "type": "address"
-      }
-    ],
-    "name": "taggingRecordExistsByRawInput",
     "outputs": [
       {
         "internalType": "bool",
@@ -2252,6 +1836,13 @@
     "type": "function"
   },
   {
+    "inputs": [],
+    "name": "unpause",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
     "inputs": [
       {
         "internalType": "address",
@@ -2280,6 +1871,19 @@
     "name": "upgradeToAndCall",
     "outputs": [],
     "stateMutability": "payable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "usageVault",
+    "outputs": [
+      {
+        "internalType": "contract IUsageVault",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   }
 ]

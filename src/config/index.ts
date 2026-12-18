@@ -166,8 +166,9 @@ async function createConfig(): Promise<Config> {
       signerPrivateKey,
       submitterPrivateKey: readPrivateKeyEnv("TAGCASTER_SUBMITTER_KEY") ?? signerPrivateKey,
       // Default 0.01 ETH = the Tagcaster channel's maxFeePerRequest. A full
-      // request (50 tags at the 1e14 tagging fee, 10 records with target
-      // data at the 1e14 targetDataFee) costs up to 6e15. Request planning
+      // request on the v2 channel's limits (25 tags at the 1e14 tagging fee,
+      // 5 records with target data at the 1e14 targetDataFee) costs up to
+      // 3e15. Request planning
       // keeps each request's estimated fee under this ceiling.
       maxTotalFeeWei: BigInt(process.env.TAGCASTER_MAX_TOTAL_FEE_WEI || "10000000000000000"),
       deadlineSeconds: Number.parseInt(process.env.TAGCASTER_REQUEST_DEADLINE_SECONDS || "600", 10),

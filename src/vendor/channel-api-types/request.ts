@@ -1,7 +1,7 @@
 /**
  * Vendored from https://github.com/ethereum-tag-service/ets
  *   source: packages/channel-api-types/src/request.ts
- *   commit: b713845e208a56a45bc5f79c54fc5969001032a6
+ *   commit: 7ae6315d5cf16a8b726775044c89d9f58db539ad
  * Unmodified copy. Do not edit here; re-vendor from the source path.
  */
 
@@ -43,7 +43,7 @@ export const tagExecutionPayloadSchema = z.object({
 });
 
 export const authorizedTagRequestSchema = z.object({
-  requestVersion: z.literal(1),
+  requestVersion: z.literal(2),
   channel: hexAddressSchema,
   action: authorizedTagActionSchema,
   attributionModeClaim: attributionModeClaimSchema,
@@ -54,6 +54,10 @@ export const authorizedTagRequestSchema = z.object({
   chainId: chainIdSchema,
   clientRequestId: requestIdSchema,
   policyRevision: decimalStringSchema,
+  // The account whose signature authorizes the request, part of the signed
+  // struct (ets-lq3w.1): the tagger for SELF, an enrolled channel signer for
+  // ASSERTED and DELEGATED, the zero address for IMPLICIT_SELF (nothing signed).
+  requestSigner: hexAddressSchema,
 });
 
 export const delegationSchema = z.object({
@@ -82,6 +86,31 @@ export const routerExecutionIntentSchema = z.object({
   deadline: timestampSchema,
   nonce: decimalStringSchema,
   chainId: chainIdSchema,
+});
+
+/**
+ * EIP-712 domain of the USDC token a router payment is made in. The name
+ * differs by chain ("USD Coin" on Base, "USDC" on Base Sepolia), so it is read
+ * from the token and never assumed.
+ */
+export const usdcAuthorizationDomainSchema = z.object({
+  name: nonEmptyStringSchema,
+  version: nonEmptyStringSchema,
+  chainId: chainIdSchema,
+  verifyingContract: hexAddressSchema,
+});
+
+/**
+ * The fields of the token's EIP-3009 `ReceiveWithAuthorization` message. `to`
+ * is the settlement router: the token lets only `to` submit the authorization.
+ */
+export const usdcReceiveAuthorizationSchema = z.object({
+  from: hexAddressSchema,
+  to: hexAddressSchema,
+  value: decimalStringSchema,
+  validAfter: timestampSchema,
+  validBefore: timestampSchema,
+  nonce: hex32Schema,
 });
 
 export const routerFundingBundleSchema = z.object({
@@ -117,6 +146,8 @@ export type AuthorizedTagRequest = z.infer<typeof authorizedTagRequestSchema>;
 export type Delegation = z.infer<typeof delegationSchema>;
 export type AuthorizationBundle = z.infer<typeof authorizationBundleSchema>;
 export type RouterExecutionIntent = z.infer<typeof routerExecutionIntentSchema>;
+export type UsdcAuthorizationDomain = z.infer<typeof usdcAuthorizationDomainSchema>;
+export type UsdcReceiveAuthorization = z.infer<typeof usdcReceiveAuthorizationSchema>;
 export type RouterFundingBundle = z.infer<typeof routerFundingBundleSchema>;
 export type TagRequestBody = z.infer<typeof tagRequestBodySchema>;
 export type QuoteRequestBody = z.infer<typeof quoteRequestBodySchema>;

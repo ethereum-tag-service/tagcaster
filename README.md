@@ -120,6 +120,7 @@ All settings are environment variables. [`.env.example`](./.env.example) lists t
 | `pnpm db:migrate` | Apply migrations (`src/migrate-cli.ts`; `node dist/migrate-cli.js` in the image) |
 | `scripts/fork-test.sh` | Fork and Postgres integration tests (opt-in) |
 | `scripts/deploy-flyio.sh staging [--unset-obsolete-secrets]` | Stage secrets and deploy to Fly.io; optionally unset obsolete secrets |
+| `node scripts/setup-v2-channel.mjs [--execute]` | Plan, and with `--execute` send, the v2 channel setup and the move of the 2026-11-25 channel's balance (`docs/RUNBOOK.md`, Cutover to ETS Base Sepolia v2). Owner key from `TAGCASTER_OWNER_KEY` |
 
 ## Monitoring
 
@@ -134,13 +135,13 @@ Operating the live instance (start/stop, balances, failed jobs, signer rotation)
 
 ## Vendored ETS code
 
-`src/vendor/` holds copies of the ETS code Tagcaster imports, taken from ETS commit `b713845e208a56a45bc5f79c54fc5969001032a6`. Each file names its source path in a header comment.
+`src/vendor/` holds copies of the ETS code Tagcaster imports. Each file names its source path and ETS commit in a header comment.
 
-| Directory | ETS source |
-|-----------|-----------|
-| `src/vendor/channel-api-types/` | `packages/channel-api-types/src` (request types, hashing, target data, hash fixtures) |
-| `src/vendor/config/` | `packages/config/src` (`ETSConfig` only) |
-| `src/vendor/contracts/` | `packages/contracts/src/deployments.ts` (Base Sepolia addresses) and `abis.ts` with the JSON ABIs in `abi-data/` |
+| Directory | ETS source | ETS commit |
+|-----------|-----------|-----------|
+| `src/vendor/channel-api-types/` | `packages/channel-api-types/src` (request types, hashing, target data, hash fixtures) | `7ae6315d5cf16a8b726775044c89d9f58db539ad` |
+| `src/vendor/config/` | `packages/config/src` (`ETSConfig` only) | `b713845e208a56a45bc5f79c54fc5969001032a6` |
+| `src/vendor/contracts/` | `packages/contracts/src/deployments.public.ts` (Base Sepolia v2 addresses) and `abis.ts` with the JSON ABIs in `abi-data/` | `7ae6315d5cf16a8b726775044c89d9f58db539ad` |
 
 ## web/
 

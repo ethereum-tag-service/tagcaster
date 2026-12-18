@@ -73,8 +73,8 @@ export const tagJobs = pgTable(
  * composition is frozen: every rebroadcast sends this exact request, payload
  * and signature. Jobs point at the row through tag_jobs.batch_id =
  * request_hash. The jobs go back to the queue only when the request is
- * provably dead: chain time past `deadline` and the policy plugin reports the
- * hash as not consumed.
+ * provably dead: chain time past `deadline` and the channel reports the hash
+ * as not consumed (`ETSChannel.requestHashConsumed`, ETS v2).
  */
 export const signedRequests = pgTable(
   "signed_requests",

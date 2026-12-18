@@ -50,6 +50,19 @@ describe("classifyError", () => {
     ["NoTagsSupplied", [], "request"],
     ["InvalidTargetDataEnvelope", [0n, 1, 0n], "request"],
     ["RecordTypeTooLong", [99n], "request"],
+    // ETS v2 content errors: one cast's tag or target, never the channel
+    ["ControlCharacterInTag", [3n], "request"],
+    ["DisallowedCharacterInTag", [3n], "request"],
+    ["InvalidUtf8InTag", [3n], "request"],
+    ["TargetURITooLong", [3000n], "request"],
+    ["TooManyTagsInRecord", [1n, 91n], "request"],
+    // ETS v2 channel-wide errors pause
+    ["ValueNotAccepted", [1n], "pause"],
+    ["RequestFeeExceedsQuote", [2n, 1n], "pause"],
+    ["ChannelApiPolicyRejectedRequest", [HASH], "pause"],
+    ["ProtocolPaused", [], "pause"],
+    // ETS v2 quoter gas budget: depends on the batch, so the batch splits
+    ["RequestOverGasBudget", [15_468_000n, 12_582_912n], "request"],
     // Systemic or unlisted errors pause, never fail jobs
     ["SignatureInvalid", [], "pause"],
     ["NotAuthorizedChannel", [CHANNEL, CHANNEL], "pause"],
