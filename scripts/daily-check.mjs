@@ -47,7 +47,7 @@ const WALLETS = [
     address:
       process.env.CHECK_CHANNEL_ADDRESS ??
       process.env.TAGCASTER_CHANNEL_ADDRESS ??
-      "0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322",
+      "0x067B5A74198B474Fe9381d1231E9595B98050179", // "Tagcaster" on ETS Base Sepolia v2
     min: process.env.CHECK_CHANNEL_MIN_ETH ?? "0.01",
   },
   {

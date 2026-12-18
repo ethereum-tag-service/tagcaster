@@ -94,7 +94,7 @@ Migrations run before the new version starts; a failed migration keeps the runni
 
 | Wallet | Pays | Refilled by |
 |--------|------|-------------|
-| Channel (`TAGCASTER_CHANNEL_ADDRESS`; `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` on the 2026-11-25 contracts until the [v2 cutover](#cutover-to-ets-base-sepolia-v2)) | Tagging fees and target-data fees (0.0002 ETH for a one-tag cast) | The top-up timer |
+| Channel (`TAGCASTER_CHANNEL_ADDRESS`; `0x067B5A74198B474Fe9381d1231E9595B98050179` on ETS Base Sepolia v2 since the [cutover](#cutover-to-ets-base-sepolia-v2)) | Tagging fees and target-data fees (0.0002 ETH for a one-tag cast) | The top-up timer |
 | Submitter (address in the startup log) | Gas for `applyTags` | By hand: send Base Sepolia ETH to it |
 | Funder `0xd0883EC0d40106dbf99bB457A2a97e81444df026` | Channel top-ups | By hand |
 
@@ -197,11 +197,36 @@ Keys and wallets:
 
 | Role | Address | Key |
 |------|---------|-----|
-| Channel owner | `0xc0d2e5c324e0874E30773ED6df210c6759583f71` | `TAGCASTER_OWNER_KEY` (`ets` surface). It owns no v2 channel and is not a retired key in the v2 launch config. `addChannel` allows one channel per owner |
+| Channel owner | `0xc0d2e5c324e0874E30773ED6df210c6759583f71` | `TAGCASTER_OWNER_KEY` (`ets` surface). Owner of `V2` since 2026-12-18; `addChannel` allows one channel per owner. Not a retired key in the v2 launch config |
 | Signer and submitter | `0xf40fCF53FB64A44315AaF763A0E9cC8361fe73e8` | `TAGCASTER_SIGNER_KEY` (`ets` surface; Fly secret). Unchanged |
 | Top-up funder | `0xd0883EC0d40106dbf99bB457A2a97e81444df026` | `ETS_PLATFORM_KEY`. A retired key in the v2 launch config: it may hold no role and own no channel. A deposit needs neither |
 
-Below, `V2` is the new channel's address.
+Below, `V2` is the new channel's address: `0x067B5A74198B474Fe9381d1231E9595B98050179`.
+
+### Done on 2026-12-18
+
+The cutover ran on 2026-12-18 from PR #15 (`3f2940d`). `scripts/setup-v2-channel.mjs --execute` sent the nine transactions from the owner key between 04:53:12 and 04:53:18 UTC (blocks 73238618–73238647):
+
+| Step | Transaction | Block | Tx |
+|------|-------------|-------|----|
+| 1 | `addChannel("Tagcaster")` → `0x067B5A74198B474Fe9381d1231E9595B98050179` | 73238618 | `0x9c768e87c8149f8374945af36f0a54c0cbc8edbcf5316d02249ff4272f02acdc` |
+| 2 | `setApiEnabled` | 73238623 | `0x6e3712961f6f4e0d9a7cfccead00c6e668de9d29d484c3c3e8560917ec7e2b63` |
+| 3 | `setFundingMode` SPONSORED | 73238627 | `0xf5fd5b58c35f4990f4b374d3ba78eb2547691f10b232dee4165df1b737c77915` |
+| 4 | `setAttributionMode` ASSERTED | 73238631 | `0xce324f175f06511682cf1092c7a1a772deb6d614ac13ea67e2c7c4ed532f35bf` |
+| 5 | `addSigner`, valid until 2027-06-16T04:53:11Z | 73238634 | `0xdcc78f21b4faa7cb30bfe168a5608068ba631db5967e1442fd16acfea3a8f802` |
+| 6 | `setRequestSizeLimits` 5, 5, 25 | 73238638 | `0x43115c51ee0cfcb39f2b5f4fe210f866f71c341e74088bbb956dd9a1ebca77d9` |
+| 7 | `setRiskCaps` 0.01 ETH, 0.05 ETH, 3600 s | 73238641 | `0xa99ea2407a34a94783e05c06eb9b62b1be71672ef5a0ff9697b7352c43a87326` |
+| 8 | `withdrawETH` 0.0655 ETH from `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` | 73238644 | `0x4cdb845f3248b62a5c224f7f601159eceacc5c147c9759c6d0dcb35245eb59b6` |
+| 9 | `deposit` 0.0655 ETH into `V2` | 73238647 | `0x2d2ac8be1b10ded4a42a2a5f0fa1342e1332717b1f45e14fa06712b598eb065c` |
+
+Then:
+
+- Fly `tagcaster-processor-staging` release v41 runs on `V2`.
+- The top-up and health units name `V2`.
+- tagcaster.app was promoted with `TAGCASTER_CHANNEL_ADDRESS` = `V2`.
+- Step 11 made `V2` the default in this repo.
+
+The steps below are the procedure as run.
 
 Owner decisions (2026-12-18):
 
@@ -297,7 +322,12 @@ cast call $P "maxFeePerRequestWei(address)(uint256)" V2 --rpc-url $R            
 cast call $P "spendCapPerWindowWei(address)(uint256,uint256)" V2 --rpc-url $R                    # 50000000000000000, 3600
 cast call V2 "channelApiPolicy()(address)" --rpc-url $R                                          # 0x69917Ddf…
 cast balance V2 --ether --rpc-url $R                                                             # the step 9 amount
+# Channel plugins installed by the factory: no tagger gate, no channel fee.
+cast call 0x046F3b2007Ab79506581a63A90099Ad5eE0a67Da "getMode(address)(uint8)" V2 --rpc-url $R     # 0 (TaggerGatePlugin: OPEN, every tagger allowed)
+cast call 0x8BE65993aa56c06c50248602e490E6CA36E59836 "feePerTag(address)(uint256)" V2 --rpc-url $R # 0 (ChannelFeePlugin: no fee on top of ETS fees)
 ```
+
+On 2026-12-18 both plugin reads on `V2` returned 0.
 
 A plan-only run (step 3) now prints an empty plan and `done`.
 
@@ -321,7 +351,7 @@ What happens to the queue:
 ### 7. Check the first records
 
 ```bash
-CHECK_CHANNEL_ADDRESS=V2 node scripts/daily-check.mjs    # the default is the 2026-11-25 channel until step 11
+node scripts/daily-check.mjs    # defaults to V2 since step 11
 flyctl logs -a tagcaster-processor-staging --no-tail | grep -E "ForeignOpenRequest|paused|CONFIRMED" | tail
 ```
 
@@ -349,7 +379,7 @@ The channel starts with about 0.0655 ETH. The first timer run that finds it belo
 
 ### 9. Point the health check at the v2 channel
 
-`scripts/daily-check.mjs` defaults to the 2026-11-25 channel. Add `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` to `~/.config/systemd/user/tagcaster-health.service`, then run `systemctl --user daemon-reload`.
+Before step 11, `scripts/daily-check.mjs` defaulted to the 2026-11-25 channel. Until the step 11 commit is on the VPS checkout, add `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` to `~/.config/systemd/user/tagcaster-health.service`, then run `systemctl --user daemon-reload`.
 
 ### 10. The viewer (tagcaster.app)
 
@@ -362,14 +392,16 @@ The viewer's GraphQL documents validate against v0.1.6.
 
 ### 11. Commit the v2 address as the default
 
-In a follow-up commit, replace the 2026-11-25 channel address with `V2` in:
+A follow-up commit (`tagcaster-v2-defaults`) made `V2` the default in:
 
 - the `daily-check.mjs` default;
 - the Balances table above;
 - `CLAUDE.md` (Channel top-up);
 - `.env.example` and `web/.env.example`.
 
-Then remove the `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` line added to the health unit in step 9.
+The 2026-11-25 address stays where it is history: step 8, the setup script, and the two sections below.
+
+Once that commit is in the checkout the health unit runs from (`/data/projects/tagcaster`), remove the `Environment=TAGCASTER_CHANNEL_ADDRESS=V2` line added to the health unit in step 9, then run `systemctl --user daemon-reload`.
 
 ### Resolve a ForeignOpenRequest
 
@@ -470,7 +502,15 @@ A build from before this cutover has no foreign-request guard. Deployed with ope
    SELECT count(*) FROM signed_requests WHERE status IN ('SIGNED', 'BROADCAST', 'PARKED');   -- 0
    ```
 
-3. If step 4 above emptied the 2026-11-25 channel, fund it again (onchain, owner approval): `withdrawETH` from `V2` to the owner and `deposit()` on `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322`, or point the top-up timer back at it (step 8 above, with the old address).
+3. Handle the top-up timer first. It names `V2`, and the rolled-back build does not spend from `V2`. Either point it back at `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` (step 8 above, with the old address; owner approval, as a change to the approved rule), or disable it:
+
+   ```bash
+   systemctl --user disable --now tagcaster-topup.timer
+   ```
+
+   The health unit (and, after step 11, the `daily-check.mjs` default) also name `V2`. Set `Environment=TAGCASTER_CHANNEL_ADDRESS=0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322` in `tagcaster-health.service` and run `systemctl --user daemon-reload`.
+
+   Step 4 of the cutover emptied the 2026-11-25 channel. Fund it again (onchain, owner approval): `withdrawETH` from `V2` to the owner and `deposit()` on `0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322`, or let the repointed timer deposit.
 4. Deploy the previous SHA with the 2026-11-25 channel:
 
    ```bash
