@@ -144,7 +144,8 @@ describe.skipIf(!RUN)("fork: direct submitter against Base Sepolia contracts", (
       ["setFundingMode", [channel, SPONSORED, true]],
       ["setAttributionMode", [channel, ASSERTED, true]],
       ["addSigner", [channel, signer.address, BigInt(Math.floor(Date.now() / 1000) + 365 * 86400)]],
-      ["setRequestSizeLimits", [channel, 10, 5, 50]],
+      // The v2 Tagcaster limits, sized to the quoter's gas budget (scripts/setup-v2-channel.mjs).
+      ["setRequestSizeLimits", [channel, 5, 5, 25]],
       ["setRiskCaps", [channel, parseEther("0.01"), parseEther("0.05"), 3600n]],
     ];
     for (const [functionName, args] of policyCalls) {
@@ -335,6 +336,69 @@ describe.skipIf(!RUN)("fork: direct submitter against Base Sepolia contracts", (
     );
   }, 120_000);
 
+  it("a full batch of all-new tags (5 records × 5 tags, target data) lands within the v2 gas budget; the 6th record goes next", async () => {
+    const { getConfig } = await import("../../config/index.js");
+    const { createDirectSubmitter } = await import("../index.js");
+    const { StaticTaggerResolver } = await import("../resolver.js");
+    const { CastProcessor } = await import("../../handlers/castProcessor.js");
+    const { eq } = await import("drizzle-orm");
+    const { tagJobs, signedRequests } = mods.schema;
+    const db = mods.db.getDb();
+
+    // Tags no one has written on v2: every one is created (the costliest case).
+    const run = Date.now().toString(36).replace(/[0-9]/g, (d) => "abcdefghij"[Number(d)]);
+    const carol = { fid: 1003, tagger: privateKeyToAccount(generatePrivateKey()).address };
+    const processor = new CastProcessor({});
+    for (let i = 0; i < 6; i++) {
+      const tags = Array.from({ length: 5 }, (_, t) => `#full${run}${"abcdef"[i]}${"vwxyz"[t]}`);
+      await processor.processEvent(castEvent(10 + i, carol.fid, 0xc0 + i, `full batch ${tags.join(" ")}`) as never);
+    }
+    const queued = await db.select().from(tagJobs).where(eq(tagJobs.fid, carol.fid));
+    expect(queued.map((j) => j.tags.length)).toEqual([5, 5, 5, 5, 5, 5]);
+
+    const submitter = await createDirectSubmitter(await getConfig(), {
+      resolver: new StaticTaggerResolver({ [carol.fid]: carol.tagger }, { [carol.fid]: "carol" }),
+    });
+    let result = await submitter.runCycle();
+    for (let i = 0; i < 5 && result.kind !== "idle"; i++) result = await submitter.runCycle();
+    expect(result.kind).toBe("idle");
+
+    const jobs = await db.select().from(tagJobs).where(eq(tagJobs.fid, carol.fid));
+    expect(jobs.every((j) => j.status === "CONFIRMED" && j.attemptCount === 0)).toBe(true);
+    const requests = (await db.select().from(signedRequests)).filter((r) => getAddress(r.tagger) === carol.tagger);
+    expect(requests.map((r) => r.jobIds.length).sort()).toEqual([1, 5]);
+    for (const r of requests) {
+      const receipt = await publicClient.getTransactionReceipt({ hash: r.txHash as Hex });
+      expect(receipt.status).toBe("success");
+      expect(receipt.gasUsed < 12_582_912n).toBe(true);
+    }
+  }, 120_000);
+
+  it("the quoter rejects 6 records × 5 new tags with RequestOverGasBudget, classified as a request error", async () => {
+    const { classifyError } = await import("../errors.js");
+    const quoter = getAddress("0x7d91cAf4b147cA70DA6a88c839011F0AE7Fe7F30");
+    const run = Date.now().toString(36).replace(/[0-9]/g, (d) => "abcdefghij"[Number(d)]);
+    const inputs = Array.from({ length: 6 }, (_, i) => ({
+      targetURI: `https://warpcast.com/~/conversations/0x${(0xd0 + i).toString(16).repeat(20)}`,
+      tagStrings: Array.from({ length: 5 }, (_, t) => `#over${run}${"abcdef"[i]}${"vwxyz"[t]}`),
+      recordType: "discovery",
+      targetDataVersion: 0,
+      targetData: "0x" as Hex,
+    }));
+    const error = await publicClient
+      .readContract({
+        address: quoter,
+        abi: mods.abis.ETSQuoterABI as Abi,
+        functionName: "quoteTaggingRequestFromRawInput",
+        args: [ETS_CORE, inputs, channel, taggers[0], 0, ASSERTED],
+      })
+      .then(
+        () => undefined,
+        (e) => e,
+      );
+    expect(classifyError(error)).toMatchObject({ kind: "request", name: "RequestOverGasBudget" });
+  }, 60_000);
+
   it("rebroadcast of a landed request: RequestHashAlreadyConsumed -> confirmed from the RequestAuthorized log", async () => {
     const { createViemChainGateway } = await import("../chain.js");
     const { classifyError } = await import("../errors.js");
@@ -403,6 +467,7 @@ describe.skipIf(!RUN)("fork: direct submitter against Base Sepolia contracts", (
           ],
           {
             channel,
+            requestSigner: signer.address,
             chainId: 84532,
             policyRevision: policy.policyRevision,
             maxTotalFeeWei: 10n ** 15n,

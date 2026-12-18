@@ -1,14 +1,18 @@
 /**
  * Hashtag Extraction & Validation
  *
- * Replicates the exact validation rules from the ETS smart contract (ETSToken.sol):
+ * Every extracted tag passes ETSToken's checks (ETS Base Sepolia v2):
  * - Must start with #
- * - Length between 2 and 32 UTF-8 bytes (including #); ETS checks bytes(tag).length
+ * - At least 2 UTF-8 bytes (including #); ETS checks bytes(tag).length
  * - No spaces allowed
  * - No additional # characters after the first
  * - Must contain at least one non-digit character (no numeric-only tags like #123)
+ * - A joiner (U+200C, U+200D) only between two non-ASCII, non-joiner code
+ *   points. A tag ending in a joiner is dropped, not trimmed.
  *
- * Tagcaster extraction rules (simplified):
+ * Tagcaster extraction rules (stricter than ETS):
+ * - At most 32 UTF-8 bytes (including #). This is Tagcaster's own cap; v2's
+ *   tagMaxStringLength is 64.
  * - Whitespace boundary: Must be preceded by whitespace or start of text
  * - Alphanumeric + emoji only: Letters, numbers, hyphens, underscores, emoji
  * - No punctuation: Reject !, ?, +, commas, quotes, etc.
@@ -22,9 +26,8 @@
 
 import type { ExtractedHashtag } from "../types/index.js";
 
-// ETS contract constants (from ETSToken initialization)
-const TAG_MIN_STRING_LENGTH = 2; // Minimum UTF-8 bytes, including #
-const TAG_MAX_STRING_LENGTH = 32; // Maximum UTF-8 bytes, including #
+const TAG_MIN_STRING_LENGTH = 2; // Minimum UTF-8 bytes, including # (ETSToken tagMinStringLength)
+const TAG_MAX_STRING_LENGTH = 32; // Maximum UTF-8 bytes, including #: Tagcaster's cap (ETSToken v2 allows 64)
 
 /**
  * Tests if the JavaScript engine supports lookbehind assertions.

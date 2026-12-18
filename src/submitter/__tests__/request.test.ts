@@ -316,9 +316,10 @@ describe("planRequests: fee ceiling and target-data size", () => {
   // The Tagcaster channel's limits on Base Sepolia.
   const live: PolicySnapshot = {
     policyRevision: 7n,
-    maxRecordsPerRequest: 10,
+    // The v2 channel's limits (scripts/setup-v2-channel.mjs): sized to the quoter's gas budget.
+    maxRecordsPerRequest: 5,
     maxTagsPerRecord: 5,
-    maxTagsPerRequest: 50,
+    maxTagsPerRequest: 25,
     ...FEES,
   };
   const ids = (groups: ResolvedJob[][]) => groups.map((g) => g.map((j) => j.jobId));
@@ -335,12 +336,12 @@ describe("planRequests: fee ceiling and target-data size", () => {
     expect(effectiveFeeCeilingWei({ ...live, maxFeePerRequestWei: 10n ** 13n }, 10n ** 15n)).toBe(10n ** 13n);
   });
 
-  it("the fullest request the live limits allow (10 records, 50 tags, all with target data) fits the default ceiling", () => {
-    const jobs = Array.from({ length: 10 }, (_, i) => withData(job(`f${i}`, TAGGER_A, five), "alice", "x".repeat(300)));
+  it("the fullest request the live limits allow (5 records, 25 tags, all with target data) fits the default ceiling", () => {
+    const jobs = Array.from({ length: 6 }, (_, i) => withData(job(`f${i}`, TAGGER_A, five), "alice", "x".repeat(300)));
     const groups = planRequests(jobs, live, MAX_FEE);
-    expect(groups.map((g) => g.length)).toEqual([10]);
-    const fee = jobs.reduce((sum, j) => sum + estimateRecordFeeWei(5, j.targetData!, live), 0n);
-    expect(fee).toBe(6n * 10n ** 15n); // 50 tags + 10 target-data fees
+    expect(groups.map((g) => g.length)).toEqual([5, 1]);
+    const fee = groups[0].reduce((sum, j) => sum + estimateRecordFeeWei(5, j.targetData!, live), 0n);
+    expect(fee).toBe(3n * 10n ** 15n); // 25 tags + 5 target-data fees
     expect(fee <= MAX_FEE).toBe(true);
     const { payload } = buildRequest(groups[0], { ...ctx, maxTagsPerRecord: 5 });
     expect(validateTargetDataBatch(payload.inputs)).toEqual([]);
@@ -435,7 +436,8 @@ describe("planRequests: fee ceiling and target-data size", () => {
     // 2,000-byte envelopes (not cast metadata; the planner counts any bytes): 8 fit, the 9th would be 18,000.
     const big: TargetDataEnvelope = { targetDataVersion: 1, targetData: `0x${"7b".repeat(2000)}` };
     const jobs: ResolvedJob[] = Array.from({ length: 10 }, (_, i) => ({ ...job(`b${i}`, TAGGER_A, ["#t"]), targetData: big }));
-    const groups = planRequests(jobs, live, MAX_FEE);
+    // Record limit above 8, so the byte cap is what splits.
+    const groups = planRequests(jobs, { ...live, maxRecordsPerRequest: 10, maxTagsPerRequest: 50 }, MAX_FEE);
     expect(groups.map((g) => g.length)).toEqual([8, 2]);
     for (const group of groups) {
       const { payload } = buildRequest(group, { ...ctx, maxTagsPerRecord: 5 });

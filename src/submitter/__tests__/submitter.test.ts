@@ -1030,6 +1030,39 @@ describe("request-specific errors", () => {
     await submitter.runCycle();
     expect(store.job("c2").status).toBe("FAILED_FINAL");
   });
+
+  const overGasBudget = () => revertError("RequestOverGasBudget", [15_468_000n, 12_582_912n]);
+
+  it("RequestOverGasBudget on a multi-record request does not pause; its records retry alone and land", async () => {
+    store.addJob("c1", 1, ["#a", "#b", "#c"]);
+    store.addJob("c2", 1, ["#d", "#e", "#f"]);
+    chain.simulateSteps = [overGasBudget()];
+    const outcome = await submitter.runCycle();
+    expect(outcome.kind).not.toBe("paused");
+    expect(store.only()).toMatchObject({ jobIds: ["c1", "c2"], status: "PARKED", penalize: true });
+    expect(chain.sent).toHaveLength(0);
+
+    passDeadline();
+    clock = NOW_MS + (DEADLINE_SECONDS + 1) * 1000;
+    await submitter.runCycle();
+    expect(store.job("c1")).toMatchObject({ status: "CONFIRMED", attemptCount: 1 });
+    expect(store.job("c2")).toMatchObject({ status: "CONFIRMED", attemptCount: 1 });
+    const alone = [...store.requests.values()].filter((r) => r.status === "CONFIRMED");
+    expect(alone.map((r) => r.jobIds)).toEqual([["c1"], ["c2"]]);
+  });
+
+  it("RequestOverGasBudget on a lone record fails that job as a content error", async () => {
+    store.addJob("c1", 1, ["#a"]);
+    chain.simulateSteps = [overGasBudget()];
+    const outcome = await submitter.runCycle();
+    expect(outcome.kind).not.toBe("paused");
+    expect(store.only()).toMatchObject({ status: "PARKED", penalize: true });
+
+    passDeadline();
+    await submitter.runCycle();
+    expect(store.job("c1")).toMatchObject({ status: "FAILED_FINAL" });
+    expect(store.job("c1").lastError).toMatch(/RequestOverGasBudget/);
+  });
 });
 
 describe("tagger resolution", () => {

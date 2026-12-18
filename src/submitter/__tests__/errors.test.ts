@@ -61,7 +61,8 @@ describe("classifyError", () => {
     ["RequestFeeExceedsQuote", [2n, 1n], "pause"],
     ["ChannelApiPolicyRejectedRequest", [HASH], "pause"],
     ["ProtocolPaused", [], "pause"],
-    ["RequestOverGasBudget", [2n, 1n], "pause"],
+    // ETS v2 quoter gas budget: depends on the batch, so the batch splits
+    ["RequestOverGasBudget", [15_468_000n, 12_582_912n], "request"],
     // Systemic or unlisted errors pause, never fail jobs
     ["SignatureInvalid", [], "pause"],
     ["NotAuthorizedChannel", [CHANNEL, CHANNEL], "pause"],

@@ -64,8 +64,6 @@ const PAUSE_ERRORS = new Set([
   "ValueNotAccepted",
   "RequestFeeExceedsQuote",
   "ProtocolPaused",
-  // ETS v2 quoter: the request needs more gas than the quote allows.
-  "RequestOverGasBudget",
 ]);
 
 const LIMIT_ERRORS = new Set([
@@ -108,6 +106,11 @@ const REQUEST_ERRORS = new Set([
   "TargetURITooLong",
   // ETSChannel: payload does not match the signed inputsHash
   "InputsHashMismatch",
+  // ETS v2 quoter: the request's gas estimate is above REQUEST_GAS_BUDGET.
+  // It depends on the batch (records, tags, tags new to ETS, URI and data
+  // bytes), not on the channel: jobs from a multi-record request retry
+  // alone, and a record over the budget on its own fails.
+  "RequestOverGasBudget",
 ]);
 
 export function classifyErrorName(name: string): RevertClass {

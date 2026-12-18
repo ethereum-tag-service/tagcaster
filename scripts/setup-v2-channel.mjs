@@ -17,7 +17,7 @@
  *   3. policy.setFundingMode(channel, SPONSORED, true)
  *   4. policy.setAttributionMode(channel, ASSERTED, true)
  *   5. policy.addSigner(channel, signer, now + 180 days)
- *   6. policy.setRequestSizeLimits(channel, 10, 5, 50)
+ *   6. policy.setRequestSizeLimits(channel, 5, 5, 25) (gas arithmetic at LIMITS)
  *   7. policy.setRiskCaps(channel, 0.01 ETH, 0.05 ETH, 3600 s)
  *   8. old channel: withdrawETH(owner, its balance, read again just before sending)
  *   9. channel.deposit() with the amount step 8 withdrew
@@ -68,7 +68,18 @@ const OLD_CHANNEL = getAddress("0xfbE66D895cE170f96AB0EB859D374F0B2EaAC322");
 const CHANNEL_NAME = "Tagcaster";
 const SPONSORED = 2; // IChannelApiPolicy.FundingMode
 const ASSERTED = 0; // IChannelApiPolicy.AttributionMode
-const LIMITS = { maxRecords: 10, maxTagsPerRecord: 5, maxTagsPerRequest: 50 };
+// Sized to the v2 ETSQuoter gas budget (REQUEST_GAS_BUDGET 12,582,912) for
+// the worst Tagcaster request: APPEND, every record and tag new to ETS, a
+// 79-byte cast URL, record type "discovery", target data at the 2,048-byte
+// per-record cap.
+//   fixed      600,000 base + 1,000,000 router allowance          = 1,600,000
+//   per record 350,000 + 79 × 780 + 9 × 20 + 2,048 × 32           =   477,336
+//   per tag    105,000 appended + 220,000 created                 =   325,000
+//   5 records, 25 tags: 1,600,000 + 5 × 477,336 + 25 × 325,000    = 12,111,680
+// 6 records of 5 tags is 12,589,016, over the budget. The live quoter
+// agrees (keyless eth_call, 2026-12-18, 405-byte envelopes): 5 × 5 passes;
+// 6 × 5 reverts at 13,898,560; 10 × 3 without target data at 15,468,000.
+const LIMITS = { maxRecords: 5, maxTagsPerRecord: 5, maxTagsPerRequest: 25 };
 const RISK = { maxFeePerRequestWei: parseEther("0.01"), spendCapWei: parseEther("0.05"), windowSec: 3600n };
 const SIGNER_VALIDITY_SECONDS = 180n * 86_400n;
 /** Re-add the signer when its authorization ends within this many seconds. */
@@ -235,6 +246,44 @@ async function plan(client, channel) {
   return steps;
 }
 
+/** The channel's policy state and balances as the chain reports them; compare with the targets. */
+async function readBack(client, channel) {
+  const balances = {
+    oldChannelBalanceEth: formatEther(await client.getBalance({ address: OLD_CHANNEL })),
+  };
+  if (channel === NEW_CHANNEL) return { channel, ...balances };
+  const read = (functionName, args) => client.readContract({ address: POLICY, abi: policyAbi, functionName, args });
+  const [api, sponsored, asserted, signerUntil, router, maxRecords, maxTagsPerRecord, maxTagsPerRequest, maxFee, cap, policy, balance] =
+    await Promise.all([
+      read("apiEnabled", [channel]),
+      read("isFundingModeEnabled", [channel, SPONSORED]),
+      read("isAttributionModeAccepted", [channel, ASSERTED]),
+      read("signerValidUntil", [channel, SIGNER]),
+      read("isRouterSubmitter", [channel, SIGNER]),
+      read("maxRecordsPerRequest", [channel]),
+      read("maxTagsPerRecord", [channel]),
+      read("maxTagsPerRequest", [channel]),
+      read("maxFeePerRequestWei", [channel]),
+      read("spendCapPerWindowWei", [channel]),
+      client.readContract({ address: channel, abi: channelAbi, functionName: "channelApiPolicy" }),
+      client.getBalance({ address: channel }),
+    ]);
+  return {
+    channel,
+    channelApiPolicy: policy,
+    apiEnabled: api,
+    sponsoredEnabled: sponsored,
+    assertedAccepted: asserted,
+    signerValidUntil: new Date(Number(signerUntil) * 1000).toISOString(),
+    signerIsRouterSubmitter: router,
+    sizeLimits: [maxRecords, maxTagsPerRecord, maxTagsPerRequest],
+    maxFeePerRequestEth: formatEther(maxFee),
+    spendCap: { capEth: formatEther(cap[0]), windowSec: cap[1] },
+    channelBalanceEth: formatEther(balance),
+    ...balances,
+  };
+}
+
 /** Checks that stop the run before anything is planned or sent. */
 async function preflight(client) {
   const chainId = await client.getChainId();
@@ -290,6 +339,13 @@ async function send(client, wallet, account, step) {
   return receipt;
 }
 
+function riskTarget() {
+  return {
+    maxFeePerRequestEth: formatEther(RISK.maxFeePerRequestWei),
+    spendCap: { capEth: formatEther(RISK.spendCapWei), windowSec: RISK.windowSec },
+  };
+}
+
 function describe(step) {
   const { abi: _abi, value: _value, ...shown } = step;
   return shown;
@@ -313,7 +369,13 @@ async function main() {
     ownerBalanceEth: formatEther(ownerBalance),
   };
 
-  out({ result: "plan", ...status, steps: steps.map(describe) });
+  out({
+    result: "plan",
+    ...status,
+    target: { sizeLimits: [LIMITS.maxRecords, LIMITS.maxTagsPerRecord, LIMITS.maxTagsPerRequest], ...riskTarget() },
+    readBack: await readBack(client, channel),
+    steps: steps.map(describe),
+  });
   if (steps.length === 0) {
     out({ result: "done", ...status });
     return;
@@ -366,15 +428,9 @@ async function main() {
 
   const after = await plan(client, channel);
   const pendingPolicy = after.filter((s) => s.step <= 7);
-  const [channelBalance, oldBalance] = await Promise.all([
-    client.getBalance({ address: channel }),
-    client.getBalance({ address: OLD_CHANNEL }),
-  ]);
   out({
     result: pendingPolicy.length === 0 ? "done" : "incomplete",
-    channel,
-    channelBalanceEth: formatEther(channelBalance),
-    oldChannelBalanceEth: formatEther(oldBalance),
+    readBack: await readBack(client, channel),
     remaining: pendingPolicy.map(describe),
   });
   if (pendingPolicy.length > 0) process.exit(1);
