@@ -44,15 +44,21 @@ async function TagList() {
   return (
     <>
       <p className={styles.summary}>
-        {plural(tags.length, "tag", "tags")} on Farcaster protocol
-        {since}. The number is how many casts used the tag.
-        {tags.some((t) => t.coinAddress) ? (
-          <>
-            {" "}
-            <CoinMark className={styles.coin} /> marks a tag that has been minted into a TAG coin.
-          </>
-        ) : null}
+        {plural(tags.length, "tag", "tags")} used on Farcaster protocol{since}.
       </p>
+      {/* Column headings. Screen readers get the same from each row's sr-only text. */}
+      <div className={styles.key} aria-hidden="true">
+        <span>
+          Tag
+          {tags.some((t) => t.coinAddress) ? (
+            <>
+              {" ("}
+              <CoinMark /> = TAG coin)
+            </>
+          ) : null}
+        </span>
+        <span>Casts</span>
+      </div>
       <ol className={styles.list}>
         {tags.map((t) => (
           <li key={t.id}>

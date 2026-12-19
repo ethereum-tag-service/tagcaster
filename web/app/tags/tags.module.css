@@ -32,12 +32,18 @@
   min-width: 0;
 }
 
-.coin {
-  margin-left: 5px;
+.key {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--tc-border);
+  font-size: 12px;
+  color: var(--tc-muted);
 }
 
-.summary .coin {
-  margin-left: 0;
+.coin {
+  margin-left: 5px;
 }
 
 .count {
