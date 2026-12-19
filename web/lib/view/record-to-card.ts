@@ -34,7 +34,7 @@ export function recordToCard(
   const result = castResultFor(record, casts);
   const cast = toCardCast(record, result);
   return {
-    tags: record.tags.map((t) => ({ machineName: t.machineName, display: t.display })),
+    tags: record.tags.map((t) => ({ machineName: t.machineName, display: t.display, hasCoin: t.coinAddress !== null })),
     tagger: record.tagger,
     recordTime: record.timestamp,
     links: {

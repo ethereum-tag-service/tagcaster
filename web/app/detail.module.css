@@ -36,7 +36,8 @@
 .facts {
   margin: 0;
   display: flex;
-  gap: 28px;
+  flex-wrap: wrap;
+  gap: 12px 28px;
   font-size: 14px;
 }
 

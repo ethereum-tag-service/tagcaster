@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { CoinMark, COIN_LABEL } from "@/components/site/CoinMark";
 import { segmentCastText } from "@/lib/hashtags";
 import styles from "./CastCard.module.css";
 import {
@@ -275,8 +276,14 @@ export function CastCard({ tags, tagger, recordTime, links, tagHref, taggerHref,
           <ul className={styles.chips}>
             {uniqueTags(tags).map((t) => (
               <li key={t.machineName}>
-                <a className={styles.chip} href={tagHref(t.machineName)}>
+                <a
+                  className={t.hasCoin ? `${styles.chip} ${styles.chipCoin}` : styles.chip}
+                  href={tagHref(t.machineName)}
+                  title={t.hasCoin ? COIN_LABEL : undefined}
+                >
+                  {t.hasCoin ? <CoinMark className={styles.chipMark} /> : null}
                   {t.display.startsWith("#") ? t.display : `#${t.display}`}
+                  {t.hasCoin ? <span className="sr-only">{`, ${COIN_LABEL.toLowerCase()}`}</span> : null}
                 </a>
               </li>
             ))}

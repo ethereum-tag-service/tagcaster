@@ -84,7 +84,15 @@ export async function getTag(machineName: string): Promise<TagInfo | null> {
     policy(REVALIDATE_NEWEST_S, [`tag:${name}`]),
   );
   const tag = data.tags?.[0];
-  return tag ? { id: tag.id, machineName: tag.machineName, displayVersion: tag.displayVersion } : null;
+  if (!tag) return null;
+  const address = coinAddressOf(tag);
+  const mintedAt = Number(tag.mintedAt);
+  return {
+    id: tag.id,
+    machineName: tag.machineName,
+    displayVersion: tag.displayVersion,
+    coin: address ? { address, mintedAt: Number.isSafeInteger(mintedAt) && mintedAt > 0 ? mintedAt : null } : null,
+  };
 }
 
 /** Most used tags in the channel's last WINDOW_SIZE records. */
@@ -145,8 +153,11 @@ function countTags(records: { tags?: RawTag[] | null }[]): TopTag[] {
       if (seen.has(t.id)) continue;
       seen.add(t.id);
       const entry = counts.get(t.id);
-      if (entry) entry.recordCount += 1;
-      else counts.set(t.id, { ...toViewTag(t), recordCount: 1 });
+      if (entry) {
+        entry.recordCount += 1;
+        // Pages are cached separately; a coin minted since an older page was read is still a coin.
+        entry.coinAddress ??= coinAddressOf(t);
+      } else counts.set(t.id, { ...toViewTag(t), recordCount: 1 });
     }
   }
   return [...counts.values()].sort(
@@ -225,7 +236,13 @@ export function toViewRecord(r: RawRecord): ViewRecord {
 }
 
 function toViewTag(t: RawTag): ViewTag {
-  return { id: t.id, machineName: t.machineName, display: t.displayVersion };
+  return { id: t.id, machineName: t.machineName, display: t.displayVersion, coinAddress: coinAddressOf(t) };
+}
+
+/** The tag's TAG coin address, lowercased: only for a TOKENIZED tag with a well-formed address. */
+function coinAddressOf(t: RawTag): string | null {
+  if (t.status !== "TOKENIZED" || typeof t.coinAddress !== "string" || !ADDRESS_RE.test(t.coinAddress)) return null;
+  return t.coinAddress.toLowerCase();
 }
 
 function policy(revalidate: number, tags: string[]): CachePolicy {

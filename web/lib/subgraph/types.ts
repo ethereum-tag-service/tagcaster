@@ -6,6 +6,8 @@ export type ViewTag = {
   machineName: string;
   /** Display form, e.g. "#Farcaster". */
   display: string;
+  /** Lowercase address of the tag's TAG coin, or null when none has been minted. */
+  coinAddress: string | null;
 };
 
 export type ViewRecord = {
@@ -29,7 +31,13 @@ export type FeedPage = {
 
 export type FeedOptions = { cursor?: string | null };
 
-export type TagInfo = { id: string; machineName: string; displayVersion: string };
+export type TagInfo = {
+  id: string;
+  machineName: string;
+  displayVersion: string;
+  /** The tag's TAG coin; null when none has been minted. `mintedAt`: Unix seconds, null when unreadable. */
+  coin: { address: string; mintedAt: number | null } | null;
+};
 
 /**
  * Counts over the channel's most recent records, not all time.
@@ -70,7 +78,16 @@ export type Totals = {
 };
 
 /** Raw subgraph shapes. */
-export type RawTag = { id: string; machineName: string; displayVersion: string };
+export type RawTag = {
+  id: string;
+  machineName: string;
+  displayVersion: string;
+  /** "REGISTERED" or "TOKENIZED" (a TAG coin was minted). */
+  status?: string | null;
+  coinAddress?: string | null;
+  /** Only in TAG_QUERY. Unix seconds; "0" while no coin. */
+  mintedAt?: string | null;
+};
 export type RawRecord = {
   id: string;
   txnHash: string;

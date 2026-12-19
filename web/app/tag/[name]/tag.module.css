@@ -1,0 +1,14 @@
+/* A tag minted into a TAG coin: a pill beside the title. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 3px 11px 3px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--tc-coin);
+  color: var(--tc-coin);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}

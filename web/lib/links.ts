@@ -31,6 +31,12 @@ export function basescanTxUrl(txHash: Maybe): string | null {
   return `${BASESCAN_BASE}/tx/${txHash.toLowerCase()}`;
 }
 
+/** A token (a tag's TAG coin) on Basescan. */
+export function basescanTokenUrl(address: Maybe): string | null {
+  if (typeof address !== "string" || !ADDRESS_RE.test(address)) return null;
+  return `${BASESCAN_BASE}/token/${address.toLowerCase()}`;
+}
+
 /** Tagscan (the ETS explorer, formerly ETScan) base URL: ETSCAN_URL (server-side env) or the Base Sepolia default. No trailing slash. */
 export function etscanBase(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const raw = env.ETSCAN_URL?.trim();

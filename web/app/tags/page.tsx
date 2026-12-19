@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { formatUtcDate } from "@/components/cast-card/format";
 import { BackToFeed } from "@/components/site/BackToFeed";
+import { CoinMark, COIN_LABEL } from "@/components/site/CoinMark";
 import { getAllTags } from "@/lib/subgraph";
 import { hashtag } from "@/lib/view/format";
 import { loadSubgraph } from "@/lib/view/load";
@@ -45,11 +46,25 @@ async function TagList() {
       <p className={styles.summary}>
         {plural(tags.length, "tag", "tags")} on Farcaster protocol
         {since}. The number is how many casts used the tag.
+        {tags.some((t) => t.coinAddress) ? (
+          <>
+            {" "}
+            <CoinMark className={styles.coin} /> marks a tag that has been minted into a TAG coin.
+          </>
+        ) : null}
       </p>
       <ol className={styles.list}>
         {tags.map((t) => (
           <li key={t.id}>
-            <a href={tagHref(t.machineName)}>{hashtag(t.display)}</a>
+            <a href={tagHref(t.machineName)} title={t.coinAddress ? COIN_LABEL : undefined}>
+              {hashtag(t.display)}
+              {t.coinAddress ? (
+                <>
+                  <CoinMark className={styles.coin} />
+                  <span className="sr-only">{`, ${COIN_LABEL.toLowerCase()}`}</span>
+                </>
+              ) : null}
+            </a>
             <span className={styles.count}>
               {t.recordCount.toLocaleString("en-US")}
               <span className="sr-only">{t.recordCount === 1 ? " cast" : " casts"}</span>

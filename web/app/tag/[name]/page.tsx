@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Feed, FeedSkeleton } from "@/components/feed/Feed";
+import { formatUtcDate, shortAddress } from "@/components/cast-card/format";
 import { BackToFeed } from "@/components/site/BackToFeed";
+import { CoinMark } from "@/components/site/CoinMark";
 import { NewTabLink } from "@/components/site/NewTabLink";
-import { etscanTagUrl } from "@/lib/links";
+import { basescanTokenUrl, etscanTagUrl } from "@/lib/links";
 import { getAllTags, getTag, getTagFeed, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
 import { hashtag } from "@/lib/view/format";
@@ -12,6 +14,7 @@ import { loadFeed, loadSubgraph } from "@/lib/view/load";
 import { cursorParam, decodeSegment } from "@/lib/view/params";
 import { tagHref } from "@/lib/view/record-to-card";
 import styles from "../../detail.module.css";
+import tagStyles from "./tag.module.css";
 
 // Per request: a subgraph outage cannot fail `next build`.
 export const dynamic = "force-dynamic";
@@ -51,6 +54,11 @@ export default async function TagPage({ params, searchParams }: Props) {
       <BackToFeed className={styles.back} />
       <div className={`${styles.head} ${styles.column}`}>
         <h1 className={styles.title}>{display}</h1>
+        {info?.coin ? (
+          <p className={tagStyles.badge}>
+            <CoinMark /> TAG coin
+          </p>
+        ) : null}
         {info ? (
           <dl className={styles.facts}>
             <Suspense fallback={null}>
@@ -60,6 +68,7 @@ export default async function TagPage({ params, searchParams }: Props) {
               <dt>Tag ID</dt>
               <dd>{info.id}</dd>
             </div>
+            {info.coin ? <CoinFacts coin={info.coin} /> : null}
           </dl>
         ) : null}
         {etscan ? (
@@ -100,6 +109,34 @@ async function TagFeed({
   // The tag lookup already failed: show the outage without a second wait.
   const feed = failed ? ({ ok: false } as const) : await loadFeed("tag feed", (refill) => getTagFeed(name, { cursor: refill ?? cursor }));
   return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} />;
+}
+
+/** The tag's TAG coin: its address (linked to Basescan) and when it was minted. */
+function CoinFacts({ coin }: { coin: NonNullable<TagInfo["coin"]> }) {
+  const href = basescanTokenUrl(coin.address);
+  const short = shortAddress(coin.address);
+  return (
+    <>
+      <div>
+        <dt>TAG coin</dt>
+        <dd>
+          {href ? (
+            <NewTabLink href={href}>
+              <span title={coin.address}>{short}</span>
+            </NewTabLink>
+          ) : (
+            short
+          )}
+        </dd>
+      </div>
+      {coin.mintedAt ? (
+        <div>
+          <dt>Minted</dt>
+          <dd>{formatUtcDate(new Date(coin.mintedAt * 1000))}</dd>
+        </div>
+      ) : null}
+    </>
+  );
 }
 
 /** Records on the channel that carry the tag, counted from every record (shared with /tags). */

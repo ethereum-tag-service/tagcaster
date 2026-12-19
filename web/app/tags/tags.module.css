@@ -32,6 +32,14 @@
   min-width: 0;
 }
 
+.coin {
+  margin-left: 5px;
+}
+
+.summary .coin {
+  margin-left: 0;
+}
+
 .count {
   font-family: var(--tc-font-mono);
   font-size: 13px;

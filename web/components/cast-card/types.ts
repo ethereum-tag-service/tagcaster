@@ -37,7 +37,7 @@ export type UnavailableCast = {
 
 export type CastCardProps = {
   /** Tags written onchain for this record. */
-  tags: { machineName: string; display: string }[];
+  tags: { machineName: string; display: string; hasCoin?: boolean }[];
   /** Tagger 0x address. */
   tagger: string;
   /** Record timestamp, unix seconds. An invalid value shows no time. */
