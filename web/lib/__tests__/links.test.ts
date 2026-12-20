@@ -10,6 +10,7 @@ import {
   etscanUserUrl,
   farcasterCastUrl,
   farcasterProfileUrl,
+  t4agTagUrl,
 } from "@/lib/links";
 
 const CAST = "0xA90336E7C1A4E7DD475E1580EEDCFB981F5865D1";
@@ -62,6 +63,18 @@ describe("basescanTokenUrl", () => {
     expect(basescanTokenUrl(TX)).toBeNull();
     expect(basescanTokenUrl("0x123")).toBeNull();
     expect(basescanTokenUrl(undefined)).toBeNull();
+  });
+});
+
+describe("t4agTagUrl", () => {
+  it("builds the t4.ag tag page, encoding the machine name", () => {
+    expect(t4agTagUrl("bitcoin")).toBe("https://sepolia.t4.ag/tag/bitcoin");
+    expect(t4agTagUrl("Âmnhạc")).toBe("https://sepolia.t4.ag/tag/%C3%82mnh%E1%BA%A1c");
+    expect(t4agTagUrl("a/b")).toBe("https://sepolia.t4.ag/tag/a%2Fb");
+  });
+  it("returns null without a name", () => {
+    expect(t4agTagUrl("")).toBeNull();
+    expect(t4agTagUrl(null)).toBeNull();
   });
 });
 

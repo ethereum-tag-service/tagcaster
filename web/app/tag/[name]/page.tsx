@@ -6,7 +6,7 @@ import { formatUtcDate, shortAddress } from "@/components/cast-card/format";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import { CoinMark } from "@/components/site/CoinMark";
 import { NewTabLink } from "@/components/site/NewTabLink";
-import { basescanTokenUrl, etscanTagUrl } from "@/lib/links";
+import { basescanTokenUrl, etscanTagUrl, t4agTagUrl } from "@/lib/links";
 import { getAllTags, getTag, getTagFeed, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
 import { hashtag } from "@/lib/view/format";
@@ -48,6 +48,7 @@ export default async function TagPage({ params, searchParams }: Props) {
   const info: TagInfo | null = tag.ok ? tag.value : null;
   const display = hashtag(info?.displayVersion ?? name);
   const etscan = info ? etscanTagUrl(info.id) : null;
+  const t4ag = info?.coin ? t4agTagUrl(info.machineName) : null;
 
   return (
     <main id="main" className={styles.main}>
@@ -71,10 +72,23 @@ export default async function TagPage({ params, searchParams }: Props) {
             {info.coin ? <CoinFacts coin={info.coin} /> : null}
           </dl>
         ) : null}
-        {etscan ? (
-          <NewTabLink className={styles.headLink} href={etscan}>
-            {display} on Tagscan
-          </NewTabLink>
+        {etscan || t4ag ? (
+          <ul className={tagStyles.links}>
+            {etscan ? (
+              <li>
+                <NewTabLink href={etscan}>{display} on Tagscan</NewTabLink>
+              </li>
+            ) : null}
+            {t4ag ? (
+              <li>
+                <NewTabLink href={t4ag}>{display} on t4.ag</NewTabLink>
+              </li>
+            ) : null}
+            {t4ag ? (
+              // Clanker does not list Base Sepolia coins yet; link it once ETS is on mainnet.
+              <li className={tagStyles.soon}>Trade {display} on Clanker (soon)</li>
+            ) : null}
+          </ul>
         ) : null}
       </div>
 

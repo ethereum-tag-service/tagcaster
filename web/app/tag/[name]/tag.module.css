@@ -12,3 +12,19 @@
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* Outbound links: a row of their own under the facts. */
+.links {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.soon {
+  color: var(--tc-muted);
+}
