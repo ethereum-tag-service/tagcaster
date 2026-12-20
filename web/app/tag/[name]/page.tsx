@@ -48,7 +48,8 @@ export default async function TagPage({ params, searchParams }: Props) {
   const info: TagInfo | null = tag.ok ? tag.value : null;
   const display = hashtag(info?.displayVersion ?? name);
   const etscan = info ? etscanTagUrl(info.id) : null;
-  const t4ag = info?.coin ? t4agTagUrl(info.machineName) : null;
+  // t4.ag has a page for every tag: its coin, or the way to mint one.
+  const t4ag = info ? t4agTagUrl(info.machineName) : null;
 
   return (
     <main id="main" className={styles.main}>
@@ -84,7 +85,7 @@ export default async function TagPage({ params, searchParams }: Props) {
                 <NewTabLink href={t4ag}>{display} on t4.ag</NewTabLink>
               </li>
             ) : null}
-            {t4ag ? (
+            {info?.coin ? (
               // Clanker does not list Base Sepolia coins yet; link it once ETS is on mainnet.
               <li className={tagStyles.soon}>Trade {display} on Clanker (soon)</li>
             ) : null}
