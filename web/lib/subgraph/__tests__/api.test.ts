@@ -167,9 +167,30 @@ describe("getFeed", () => {
       timestamp: 1_999_999_999,
       castHash: `0x${"1".padStart(40, "0")}`,
       tagger: "0xabcdef0000000000000000000000000000000001",
-      tags: [{ id: "16", machineName: "farcaster", display: "#Farcaster" }],
+      tags: [{ id: "16", machineName: "farcaster", display: "#Farcaster", coinAddress: null }],
     });
     expect(page.records[1].castHash).toBeNull();
+  });
+
+  it("carries a tag's TAG coin address only when the tag is TOKENIZED with a valid address", async () => {
+    const coin = "0xC8A0665AEA360CAEBE6E8D18B7D7C9967903CCCC";
+    const withTags = (tags: object[]) => ({ ...record(1), tags });
+    mockFetch(
+      json({
+        data: {
+          taggingRecords: [
+            withTags([
+              { id: "1", machineName: "a", displayVersion: "#a", status: "TOKENIZED", coinAddress: coin },
+              { id: "2", machineName: "b", displayVersion: "#b", status: "REGISTERED", coinAddress: null },
+              { id: "3", machineName: "c", displayVersion: "#c", status: "TOKENIZED", coinAddress: "0x123" },
+              { id: "4", machineName: "d", displayVersion: "#d", status: "REGISTERED", coinAddress: coin },
+            ]),
+          ],
+        },
+      }),
+    );
+    const [rec] = (await getFeed()).records;
+    expect(rec.tags.map((t) => t.coinAddress)).toEqual([coin.toLowerCase(), null, null, null]);
   });
 
   it("returns nextCursor null when the page is the last one", async () => {
@@ -262,9 +283,36 @@ describe("getTag", () => {
       json({ data: { tags: [{ id: "16", machineName: "farcaster", displayVersion: "#Farcaster" }] } }),
       json({ data: { tags: [] } }),
     );
-    expect(await getTag("Farcaster")).toEqual({ id: "16", machineName: "farcaster", displayVersion: "#Farcaster" });
+    expect(await getTag("Farcaster")).toEqual({
+      id: "16",
+      machineName: "farcaster",
+      displayVersion: "#Farcaster",
+      coin: null,
+    });
     expect(body().variables).toEqual({ machineName: "farcaster" });
     expect(await getTag("nope")).toBeNull();
+  });
+
+  it("returns the tag's TAG coin and its mint time", async () => {
+    const raw = {
+      id: "9",
+      machineName: "bitcoin",
+      displayVersion: "#bitcoin",
+      status: "TOKENIZED",
+      coinAddress: "0xC8A0665AEA360CAEBE6E8D18B7D7C9967903CCCC",
+    };
+    mockFetch(
+      json({ data: { tags: [{ ...raw, mintedAt: "1797566144" }] } }),
+      json({ data: { tags: [{ ...raw, machineName: "bitcoin2", mintedAt: "0" }] } }),
+    );
+    expect((await getTag("bitcoin"))?.coin).toEqual({
+      address: "0xc8a0665aea360caebe6e8d18b7d7c9967903cccc",
+      mintedAt: 1797566144,
+    });
+    expect((await getTag("bitcoin2"))?.coin).toEqual({
+      address: "0xc8a0665aea360caebe6e8d18b7d7c9967903cccc",
+      mintedAt: null,
+    });
   });
 
   it("caches a lookup, including a null one, for 30 s at most", async () => {
@@ -275,7 +323,7 @@ describe("getTag", () => {
 
   it("finds a tag whose machine name keeps non-ASCII letters", async () => {
     mockFetch(json({ data: { tags: [{ id: "20", machineName: "Âmnhạc", displayVersion: "#Âmnhạc" }] } }));
-    expect(await getTag("#ÂMNHạC")).toEqual({ id: "20", machineName: "Âmnhạc", displayVersion: "#Âmnhạc" });
+    expect(await getTag("#ÂMNHạC")).toEqual({ id: "20", machineName: "Âmnhạc", displayVersion: "#Âmnhạc", coin: null });
     expect(body().variables).toEqual({ machineName: "Âmnhạc" });
   });
 });
@@ -301,9 +349,9 @@ describe("getTopTags / getTotals", () => {
       windowSize: 5,
       complete: true,
       tags: [
-        { id: "2", machineName: "farcaster", display: "#farcaster", recordCount: 3 },
-        { id: "1", machineName: "base", display: "#base", recordCount: 2 },
-        { id: "3", machineName: "art", display: "#art", recordCount: 1 },
+        { id: "2", machineName: "farcaster", display: "#farcaster", coinAddress: null, recordCount: 3 },
+        { id: "1", machineName: "base", display: "#base", coinAddress: null, recordCount: 2 },
+        { id: "3", machineName: "art", display: "#art", coinAddress: null, recordCount: 1 },
       ],
     });
   });
@@ -405,9 +453,9 @@ describe("getAllTags", () => {
       recordCount: 1003,
       firstRecordAt: 1795828745,
       tags: [
-        { id: "1", machineName: "base", display: "#base", recordCount: 1000 },
-        { id: "2", machineName: "farcaster", display: "#farcaster", recordCount: 2 },
-        { id: "3", machineName: "art", display: "#art", recordCount: 1 },
+        { id: "1", machineName: "base", display: "#base", coinAddress: null, recordCount: 1000 },
+        { id: "2", machineName: "farcaster", display: "#farcaster", coinAddress: null, recordCount: 2 },
+        { id: "3", machineName: "art", display: "#art", coinAddress: null, recordCount: 1 },
       ],
     });
     expect(body(0).variables).toEqual({ channelRef: CHANNEL, after: "", first: 1000 });

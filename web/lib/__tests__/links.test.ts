@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  basescanTokenUrl,
   basescanTxUrl,
   DEFAULT_ETSCAN_URL,
   etscanBase,
@@ -9,6 +10,7 @@ import {
   etscanUserUrl,
   farcasterCastUrl,
   farcasterProfileUrl,
+  t4agTagUrl,
 } from "@/lib/links";
 
 const CAST = "0xA90336E7C1A4E7DD475E1580EEDCFB981F5865D1";
@@ -48,6 +50,31 @@ describe("basescanTxUrl", () => {
     expect(basescanTxUrl(CAST)).toBeNull();
     expect(basescanTxUrl(`${TX}/../x`)).toBeNull();
     expect(basescanTxUrl(null)).toBeNull();
+  });
+});
+
+describe("basescanTokenUrl", () => {
+  it("builds the Base Sepolia token URL, lowercased", () => {
+    expect(basescanTokenUrl("0xC8A0665AEA360CAEBE6E8D18B7D7C9967903CCCC")).toBe(
+      "https://sepolia.basescan.org/token/0xc8a0665aea360caebe6e8d18b7d7c9967903cccc",
+    );
+  });
+  it("returns null for anything but an address", () => {
+    expect(basescanTokenUrl(TX)).toBeNull();
+    expect(basescanTokenUrl("0x123")).toBeNull();
+    expect(basescanTokenUrl(undefined)).toBeNull();
+  });
+});
+
+describe("t4agTagUrl", () => {
+  it("builds the t4.ag tag page, encoding the machine name", () => {
+    expect(t4agTagUrl("bitcoin")).toBe("https://sepolia.t4.ag/tag/bitcoin");
+    expect(t4agTagUrl("Âmnhạc")).toBe("https://sepolia.t4.ag/tag/%C3%82mnh%E1%BA%A1c");
+    expect(t4agTagUrl("a/b")).toBe("https://sepolia.t4.ag/tag/a%2Fb");
+  });
+  it("returns null without a name", () => {
+    expect(t4agTagUrl("")).toBeNull();
+    expect(t4agTagUrl(null)).toBeNull();
   });
 });
 

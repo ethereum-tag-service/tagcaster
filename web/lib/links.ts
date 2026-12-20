@@ -31,6 +31,21 @@ export function basescanTxUrl(txHash: Maybe): string | null {
   return `${BASESCAN_BASE}/tx/${txHash.toLowerCase()}`;
 }
 
+/** t4.ag, ETS's TAG coin site, on Base Sepolia. */
+export const T4AG_BASE = "https://sepolia.t4.ag";
+
+/** A tag's page on t4.ag: /tag/<machine name>. */
+export function t4agTagUrl(machineName: Maybe): string | null {
+  if (typeof machineName !== "string" || machineName === "") return null;
+  return `${T4AG_BASE}/tag/${encodeURIComponent(machineName)}`;
+}
+
+/** A token (a tag's TAG coin) on Basescan. */
+export function basescanTokenUrl(address: Maybe): string | null {
+  if (typeof address !== "string" || !ADDRESS_RE.test(address)) return null;
+  return `${BASESCAN_BASE}/token/${address.toLowerCase()}`;
+}
+
 /** Tagscan (the ETS explorer, formerly ETScan) base URL: ETSCAN_URL (server-side env) or the Base Sepolia default. No trailing slash. */
 export function etscanBase(env: Readonly<Record<string, string | undefined>> = process.env): string {
   const raw = env.ETSCAN_URL?.trim();

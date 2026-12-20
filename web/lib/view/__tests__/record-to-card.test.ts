@@ -17,8 +17,8 @@ function record(overrides: Partial<ViewRecord> = {}): ViewRecord {
     castHash: HASH,
     tagger: TAGGER,
     tags: [
-      { id: "16", machineName: "farcaster", display: "#Farcaster" },
-      { id: "20", machineName: "Âmnhạc", display: "#Âmnhạc" },
+      { id: "16", machineName: "farcaster", display: "#Farcaster", coinAddress: null },
+      { id: "20", machineName: "Âmnhạc", display: "#Âmnhạc", coinAddress: "0xc8a0665aea360caebe6e8d18b7d7c9967903cccc" },
     ],
     ...overrides,
   };
@@ -68,8 +68,8 @@ describe("recordToCard", () => {
     expect(card.recordTime).toBe(1795838700);
     expect(card.taggerHref).toBe(`/tagger/${TAGGER}`);
     expect(card.tags).toEqual([
-      { machineName: "farcaster", display: "#Farcaster" },
-      { machineName: "Âmnhạc", display: "#Âmnhạc" },
+      { machineName: "farcaster", display: "#Farcaster", hasCoin: false },
+      { machineName: "Âmnhạc", display: "#Âmnhạc", hasCoin: true },
     ]);
     expect(card.tagHref("Âmnhạc")).toBe("/tag/%C3%82mnh%E1%BA%A1c");
   });

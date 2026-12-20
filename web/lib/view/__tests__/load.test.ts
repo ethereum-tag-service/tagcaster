@@ -38,7 +38,7 @@ function record(id: string, castHash: string | null = HASH): ViewRecord {
     timestamp: 1795838700,
     castHash,
     tagger: "0xc77d66286d8832112225de79717fbaac4727a901",
-    tags: [{ id: "16", machineName: "farcaster", display: "#Farcaster" }],
+    tags: [{ id: "16", machineName: "farcaster", display: "#Farcaster", coinAddress: null }],
   };
 }
 

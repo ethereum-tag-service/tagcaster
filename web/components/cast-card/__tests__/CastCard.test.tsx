@@ -144,6 +144,21 @@ describe("CastCard found", () => {
     );
     expect(count(out, "<li>")).toBe(1);
   });
+
+  it("marks a tag that has a TAG coin, and only that tag", () => {
+    const out = render(
+      props({
+        tags: [
+          { machineName: "bitcoin", display: "#bitcoin", hasCoin: true },
+          { machineName: "hashtags", display: "#Hashtags", hasCoin: false },
+        ],
+      }),
+    );
+    expect(count(out, 'title="Has a TAG coin"')).toBe(1);
+    expect(count(out, "<svg")).toBe(1);
+    expect(out).toContain('<span class="sr-only">, has a tag coin</span>');
+    expect(out.indexOf("<svg")).toBeLessThan(out.indexOf("#bitcoin"));
+  });
 });
 
 describe("CastCard invalid times", () => {

@@ -36,7 +36,8 @@
 .facts {
   margin: 0;
   display: flex;
-  gap: 28px;
+  flex-wrap: wrap;
+  gap: 12px 28px;
   font-size: 14px;
 }
 
@@ -49,10 +50,6 @@
   font-family: var(--tc-font-mono);
   font-size: 18px;
   font-weight: 500;
-}
-
-.headLink {
-  font-size: 14px;
 }
 
 .message {

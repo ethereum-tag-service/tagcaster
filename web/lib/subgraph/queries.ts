@@ -13,12 +13,15 @@ export const PAGE_SIZE = 20;
  */
 export const WINDOW_SIZE = 1000;
 
+/** A tag with its TAG coin state (status TOKENIZED: a coin was minted; coinAddress is set). */
+const TAG_FIELDS = /* GraphQL */ `id machineName displayVersion status coinAddress`;
+
 const RECORD_FIELDS = /* GraphQL */ `
   id
   txnHash
   timestamp
   target { targetURI }
-  tags { id machineName displayVersion }
+  tags { ${TAG_FIELDS} }
   tagger { id }
 `;
 
@@ -33,9 +36,8 @@ export const FEED_QUERY = /* GraphQL */ `
 export const TAG_QUERY = /* GraphQL */ `
   query TagcasterTag($machineName: String!) {
     tags(first: 1, where: { machineName: $machineName }) {
-      id
-      machineName
-      displayVersion
+      ${TAG_FIELDS}
+      mintedAt
     }
   }
 `;
@@ -52,7 +54,7 @@ export const WINDOW_QUERY = /* GraphQL */ `
       where: { channel: $channelRef }
     ) {
       timestamp
-      tags { id machineName displayVersion }
+      tags { ${TAG_FIELDS} }
       tagger { id }
     }
     firstRecord: taggingRecords(first: 1, orderBy: timestamp, orderDirection: asc, where: { channel: $channelRef }) {
@@ -80,7 +82,7 @@ export const ALL_TAGS_QUERY = /* GraphQL */ `
     ) {
       id
       timestamp
-      tags { id machineName displayVersion }
+      tags { ${TAG_FIELDS} }
     }
   }
 `;

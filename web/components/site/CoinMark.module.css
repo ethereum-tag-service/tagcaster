@@ -1,0 +1,17 @@
+.mark {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 0.8em;
+  height: 0.8em;
+  vertical-align: -0.05em;
+}
+
+.face {
+  fill: var(--tc-coin);
+}
+
+.ring {
+  fill: none;
+  stroke: var(--tc-coin-ring);
+  stroke-width: 1.2;
+}
