@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { Feed, FeedSkeleton } from "@/components/feed/Feed";
 import { formatUtcDate, shortAddress } from "@/components/cast-card/format";
 import { BackToFeed } from "@/components/site/BackToFeed";
-import { CoinMark } from "@/components/site/CoinMark";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import { basescanTokenUrl, etscanTagUrl, t4agTagUrl } from "@/lib/links";
 import { pageMetadata, tagImagePath } from "@/lib/site-metadata";
@@ -15,6 +14,7 @@ import { loadFeed, loadSubgraph } from "@/lib/view/load";
 import { cursorParam, decodeSegment } from "@/lib/view/params";
 import { tagHref } from "@/lib/view/record-to-card";
 import styles from "../../detail.module.css";
+import { CoinBadge } from "./CoinBadge";
 import tagStyles from "./tag.module.css";
 
 // Per request: a subgraph outage cannot fail `next build`.
@@ -66,11 +66,7 @@ export default async function TagPage({ params, searchParams }: Props) {
       <BackToFeed className={styles.back} />
       <div className={`${styles.head} ${styles.column}`}>
         <h1 className={styles.title}>{display}</h1>
-        {info?.coin ? (
-          <p className={tagStyles.badge}>
-            <CoinMark /> TAG coin
-          </p>
-        ) : null}
+        {info?.coin ? <CoinBadge display={display} /> : null}
         {info ? (
           <dl className={styles.facts}>
             <Suspense fallback={null}>
