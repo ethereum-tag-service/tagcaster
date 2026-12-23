@@ -6,7 +6,7 @@ import styles from "./tag.module.css";
 
 /** The info bubble's text for a tag with a TAG coin. `display` is the tag with its `#`. */
 export function coinTipText(display: string): string {
-  return `${display} has a TAG coin, launched on Clanker. One coin per hashtag.`;
+  return `${display} has a TAG coin, launched on Clanker.`;
 }
 
 /**

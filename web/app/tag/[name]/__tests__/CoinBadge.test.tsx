@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { CoinBadge, coinTipText } from "../CoinBadge";
 
 describe("CoinBadge", () => {
-  it("names the tag, Clanker and the one-coin rule, and not t4.ag", () => {
+  it("names the tag and Clanker, and not t4.ag", () => {
     const text = coinTipText("#farcaster");
-    expect(text).toBe("#farcaster has a TAG coin, launched on Clanker. One coin per hashtag.");
+    expect(text).toBe("#farcaster has a TAG coin, launched on Clanker.");
     expect(text).not.toMatch(/t4\.ag/);
   });
 
