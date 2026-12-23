@@ -6,6 +6,7 @@ import type { CastAuthor } from "@/components/cast-card/types";
 import { Feed, FeedSkeleton } from "@/components/feed/Feed";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import { etscanUserUrl, farcasterProfileUrl } from "@/lib/links";
+import { pageMetadata, taggerImagePath } from "@/lib/site-metadata";
 import { getTaggerFeed, normalizeAddress } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
 import { loadFeed } from "@/lib/view/load";
@@ -34,10 +35,12 @@ function validAddress(raw: string): string | null {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const address = validAddress((await params).address);
   if (!address) return { title: "Tagger not found" };
-  return {
-    title: `Tagger ${shortAddress(address)}`,
-    description: `Farcaster casts tagged by ${address}, recorded on the Ethereum Tag Service by Tagcaster.`,
-  };
+  return pageMetadata(
+    `Tagger ${shortAddress(address)}`,
+    taggerHref(address),
+    taggerImagePath(address),
+    `Farcaster casts tagged by ${address}, recorded on the Ethereum Tag Service by Tagcaster.`,
+  );
 }
 
 export default async function TaggerPage({ params, searchParams }: Props) {

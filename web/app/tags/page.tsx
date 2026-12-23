@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { formatUtcDate } from "@/components/cast-card/format";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import { CoinMark, COIN_LABEL } from "@/components/site/CoinMark";
+import { pageMetadata } from "@/lib/site-metadata";
 import { getAllTags } from "@/lib/subgraph";
 import { hashtag } from "@/lib/view/format";
 import { loadSubgraph } from "@/lib/view/load";
@@ -14,10 +15,12 @@ import styles from "./tags.module.css";
 // Per request: a subgraph outage cannot fail `next build`.
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Tags",
-  description: "Every hashtag Tagcaster has recorded from Farcaster, with how many casts used it.",
-};
+export const metadata: Metadata = pageMetadata(
+  "Tags",
+  "/tags",
+  undefined,
+  "Every hashtag Tagcaster has recorded from Farcaster, with how many casts used it.",
+);
 
 export default function TagsPage() {
   return (
