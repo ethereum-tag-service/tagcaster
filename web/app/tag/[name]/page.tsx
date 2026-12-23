@@ -7,6 +7,7 @@ import { BackToFeed } from "@/components/site/BackToFeed";
 import { CoinMark } from "@/components/site/CoinMark";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import { basescanTokenUrl, etscanTagUrl, t4agTagUrl } from "@/lib/links";
+import { pageMetadata, tagImagePath } from "@/lib/site-metadata";
 import { getAllTags, getTag, getTagFeed, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
 import { hashtag } from "@/lib/view/format";
@@ -25,11 +26,20 @@ type Props = {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const name = hashtag(decodeSegment((await params).name));
-  return {
-    title: name,
-    description: `Farcaster casts tagged ${name}, recorded on the Ethereum Tag Service by Tagcaster.`,
-  };
+  const raw = decodeSegment((await params).name);
+  let machineName: string;
+  try {
+    machineName = normalizeMachineName(raw);
+  } catch {
+    return { title: "Tag not found" };
+  }
+  const name = hashtag(raw.trim().replace(/^#/, ""));
+  return pageMetadata(
+    name,
+    tagHref(machineName),
+    tagImagePath(machineName),
+    `Farcaster casts tagged ${name}, recorded on the Ethereum Tag Service by Tagcaster.`,
+  );
 }
 
 export default async function TagPage({ params, searchParams }: Props) {

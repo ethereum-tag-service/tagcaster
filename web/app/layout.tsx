@@ -4,7 +4,8 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
 import { SiteHeader } from "@/components/site/SiteHeader";
-import { analyticsEnabled, GA_MEASUREMENT_ID, SITE_DESCRIPTION, SITE_TITLE } from "@/lib/site";
+import { analyticsEnabled, GA_MEASUREMENT_ID, SITE_TITLE } from "@/lib/site";
+import { pageMetadata, SITE_URL } from "@/lib/site-metadata";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin", "latin-ext", "vietnamese"], variable: "--font-inter", display: "swap" });
@@ -22,8 +23,10 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  // Absolute URLs for the canonical links and the link-preview images.
+  metadataBase: new URL(SITE_URL),
+  ...pageMetadata(SITE_TITLE, "/"),
   title: { default: SITE_TITLE, template: `%s · ${SITE_TITLE}` },
-  description: SITE_DESCRIPTION,
 };
 
 export const viewport: Viewport = {

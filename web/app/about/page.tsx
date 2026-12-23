@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import { etscanChannelUrl } from "@/lib/links";
 import { ETS_URL, FARCASTER_FEEDBACK_URL, FEEDBACK_EMAIL, NEW_ISSUE_URL, REPO_PUBLIC, REPO_URL } from "@/lib/site";
+import { pageMetadata } from "@/lib/site-metadata";
 import styles from "../detail.module.css";
 
 // Per request: the channel address comes from runtime env.
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "About",
-  description: "What Tagcaster does and where the viewer's data comes from.",
-};
+export const metadata: Metadata = pageMetadata(
+  "About",
+  "/about",
+  undefined,
+  "What Tagcaster does and where the viewer's data comes from.",
+);
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
