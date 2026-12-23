@@ -250,7 +250,6 @@
   align-items: center;
   gap: 5px;
   padding-left: 7px;
-  box-shadow: inset 0 0 0 1px var(--tc-coin);
 }
 
 .chipMark {

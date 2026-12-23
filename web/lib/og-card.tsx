@@ -30,8 +30,8 @@ export const OG_COLORS = {
   border: "#e2e0da",
   brand: "#3a2799",
   chipBg: "#eeeafd",
-  coin: "#b45309",
-  coinRing: "#fcd34d",
+  coin: "#c8901a",
+  coinRing: "#fde68a",
 } as const;
 
 const DISPLAY = "Space Grotesk";
@@ -199,7 +199,7 @@ export function TagCard({ display, hasCoin }: { display: string; hasCoin: boolea
         <div style={{ display: "flex", alignItems: "center", ...KICKER }}>
           <span>TAGGED ON FARCASTER</span>
           {hasCoin ? (
-            <div style={{ display: "flex", alignItems: "center", marginLeft: 28, color: OG_COLORS.coin }}>
+            <div style={{ display: "flex", alignItems: "center", marginLeft: 28 }}>
               <Coin size={26} />
               <span style={{ marginLeft: 12, letterSpacing: 1 }}>TAG coin</span>
             </div>
