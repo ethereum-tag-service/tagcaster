@@ -24,7 +24,7 @@
 }
 
 .badge:hover {
-  background: #fff7ed;
+  background: color-mix(in srgb, var(--tc-coin) 8%, transparent);
 }
 
 .tip {
@@ -36,8 +36,12 @@
   max-width: min(280px, calc(100vw - 32px));
   padding: 8px 12px;
   border-radius: 8px;
-  background: var(--tc-text);
-  color: #ffffff;
+  /* The tag chips' colours (cast cards, testnet band). */
+  --tip-border: color-mix(in srgb, var(--tc-brand) 30%, var(--tc-chip-bg));
+  border: 1px solid var(--tip-border);
+  background: var(--tc-chip-bg);
+  color: var(--tc-chip-text);
+  box-shadow: 0 4px 12px rgb(58 39 153 / 0.12);
   font-size: 13px;
   font-weight: 400;
   line-height: 1.4;
@@ -51,10 +55,12 @@
 .tip::before {
   content: "";
   position: absolute;
-  top: -5px;
+  top: -6px;
   left: 16px;
   width: 10px;
   height: 10px;
+  border-top: 1px solid var(--tip-border);
+  border-left: 1px solid var(--tip-border);
   background: inherit;
   transform: rotate(45deg);
 }
