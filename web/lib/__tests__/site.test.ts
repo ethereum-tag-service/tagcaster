@@ -11,7 +11,7 @@ import {
 describe("site copy", () => {
   it("names the site and states the tagline", () => {
     expect(SITE_TITLE).toBe("Tagcaster");
-    expect(SITE_TAGLINE).toBe("Hashtags on Farcaster");
+    expect(SITE_TAGLINE).toBe("Hashtags on Farcaster, built on ETS");
   });
 
   it("links the @tagcaster Farcaster profile", () => {

@@ -1,8 +1,8 @@
 export const SITE_TITLE = "Tagcaster";
-/** The home page's about-card heading. */
-export const SITE_TAGLINE = "Hashtags on Farcaster";
+/** Tagcaster's line (owner, 2026-12-26), without its full stop: the home page's about-card heading. */
+export const SITE_TAGLINE = "Hashtags on Farcaster, built on ETS";
 export const SITE_DESCRIPTION =
-  "Farcaster casts with hashtags, written by Tagcaster to the Ethereum Tag Service on Base Sepolia.";
+  "Hashtags on Farcaster, built on ETS. Tagcaster writes casts with hashtags to the Ethereum Tag Service on Base Sepolia.";
 export const REPO_URL = "https://github.com/ethereum-tag-service/tagcaster";
 /** While false, the viewer hides every GitHub link. The repo is public. */
 export const REPO_PUBLIC: boolean = true;

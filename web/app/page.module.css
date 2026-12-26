@@ -35,6 +35,8 @@
   font-size: 18px;
   font-weight: 700;
   line-height: 1.3;
+  /* The line is longer than the card is wide on desktop: break it into 2 even lines. */
+  text-wrap: balance;
 }
 
 .explain {

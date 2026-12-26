@@ -154,7 +154,7 @@ function Frame({ children }: { children: React.ReactNode }) {
         <div style={{ height: 2, width: "100%", background: OG_COLORS.border, marginBottom: 24 }} />
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 28, color: OG_COLORS.muted }}>
           <div>{new URL(SITE_URL).host}</div>
-          <div>Powered by ETS</div>
+          <div>Built on ETS</div>
         </div>
       </div>
     </div>
