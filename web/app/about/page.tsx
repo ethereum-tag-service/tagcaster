@@ -36,6 +36,11 @@ export default function AboutPage() {
           (up to 5) to the Ethereum Tag Service on Base Sepolia as a tagging record. The record is attributed to the cast
           author&apos;s wallet.
         </p>
+        <p>
+          Tagcaster pays to record your hashtags. You only need{" "}
+          <NewTabLink href={`${ETS_URL}/faucet`}>Base Sepolia ETH</NewTabLink> if you want to send your own
+          transactions, such as minting a coin on t4.ag.
+        </p>
 
         <h2>Where the data comes from</h2>
         <ul>
