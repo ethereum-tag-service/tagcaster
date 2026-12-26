@@ -1,5 +1,5 @@
 export const SITE_TITLE = "Tagcaster";
-/** The tagline, word for word (owner, 2026-12-26). The home page's about-card heading. */
+/** Tagcaster's line (owner, 2026-12-26), without its full stop: the home page's about-card heading. */
 export const SITE_TAGLINE = "Hashtags on Farcaster, built on ETS";
 export const SITE_DESCRIPTION =
   "Hashtags on Farcaster, built on ETS. Tagcaster writes casts with hashtags to the Ethereum Tag Service on Base Sepolia.";
