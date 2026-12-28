@@ -1,4 +1,3 @@
-import { GoogleAnalytics } from "@next/third-parties/google";
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
@@ -38,6 +37,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}>
+      <head>{analyticsEnabled() ? <GoogleAnalytics /> : null}</head>
       <body>
         <a href="#main" className="skip-link">
           Skip to content
@@ -47,7 +47,24 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {children}
         {analyticsEnabled() ? <Analytics /> : null}
       </body>
-      {analyticsEnabled() ? <GoogleAnalytics gaId={GA_MEASUREMENT_ID} /> : null}
     </html>
+  );
+}
+
+/**
+ * GA4, production only (analyticsEnabled). Plain script tags, not next/script or @next/third-parties:
+ * Search Console verifies tagcaster.app by finding this snippet in the <head> of the served HTML, and
+ * those add it from JavaScript after the page loads.
+ */
+function GoogleAnalytics() {
+  const config = `window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+gtag('js', new Date());
+gtag('config', '${GA_MEASUREMENT_ID}');`;
+  return (
+    <>
+      <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} />
+      <script id="ga4" dangerouslySetInnerHTML={{ __html: config }} />
+    </>
   );
 }
