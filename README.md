@@ -145,16 +145,16 @@ Operating the live instance (start/stop, balances, failed jobs, signer rotation)
 
 ## web/
 
-`web/` is the Tagcaster viewer: a read-only Next.js app that shows Farcaster casts Tagcaster tagged onchain. It is a separate package with its own `package.json` and `pnpm-lock.yaml`, not a workspace member, and is not part of the processor image (`.dockerignore` excludes it). It deploys on Vercel with project root directory `web/`. Environment variable names are in `web/.env.example`. It reads tagging records from the ETS subgraph, server-side only.
+`web/` is the Tagcaster viewer: a read-only Next.js app that shows Farcaster casts Tagcaster tagged onchain. It is a separate package with its own `package.json` and `pnpm-lock.yaml`, not a workspace member, and is not part of the processor image (`.dockerignore` excludes it). It deploys on Vercel with project root directory `web/`. A merge to `main` builds a production deployment but does not put it live: tagcaster.app is released by promoting a deployment by SHA, with owner approval ([runbook](./docs/RUNBOOK.md#release-the-viewer-tagcasterapp)). Environment variable names are in `web/.env.example`. It reads tagging records from the ETS subgraph, server-side only.
 
 - `SUBGRAPH_URL` is the GraphQL endpoint and never carries an API key. Testnet uses The Graph gateway deployment URL in `web/.env.example`; Graph Studio is a key-free fallback.
 - `SUBGRAPH_API_KEY` is required when `SUBGRAPH_URL` is `https://gateway.thegraph.com/…`. It is sent as `Authorization: Bearer <key>` to that host only, over https on the default port, and ignored for any other URL. A `SUBGRAPH_URL` on any host with a key-shaped path segment or userinfo fails config, as does a gateway URL over http or on another port.
-- Site pages are in `web/app/(site)` (a route group: URLs unchanged), with the site header. The Farcaster mini app's slim pages are in `web/app/mini`: `/mini` (top tags), `/mini/tag/<name>` and `/mini/about`, with no site header or search. Hashtag and about links stay on `/mini`; tagger links and the full feed open the site. Slim pages are `noindex`, with a canonical link to the site page. Both show the testnet notice. Analytics (GA4, Vercel) send nothing from `/mini` pages.
+- Site pages are in `web/app/(site)` (a route group: URLs unchanged), with the site header. The Farcaster mini app's slim pages are in `web/app/mini`: `/mini` (top tags), `/mini/tag/<name>` and `/mini/about`, with no site header or search. Hashtag and about links stay on `/mini`; tagger links and the full feed open the site. Slim pages are `noindex`, with a canonical link to the site page. Both show the testnet notice. `/mini` pages send no page views and nothing to GA4. Each page load sends Vercel Web Analytics one `miniapp_open` event with two fields: `surface` (`farcaster` or `web`) and `entry` (the client's `location.type`, `other`, or `web`). No other context field and no query string is sent (`web/lib/mini/analytics.ts`). Production only.
 - Subgraph requests refuse redirects. A refused key or a reached spending cap (the gateway answers HTTP 200 with `errors`, or 401/402/403) fails with code `upstream_auth` and is never cached; its message is fixed text naming `API key` or `billing`, with no upstream text. Error messages never contain the URL path or the key.
 
 ## Not wired yet
 
-- **Deploy from CI.** There is no deploy workflow. Deploys run `scripts/deploy-flyio.sh` by hand (see `docs/RUNBOOK.md`).
+- **Deploy from CI.** There is no deploy workflow. Processor deploys run `scripts/deploy-flyio.sh` by hand, and viewer releases are promoted by hand (see `docs/RUNBOOK.md`).
 - **Dashboards and alerts.** None ship with this repo (`ets-ipxu`).
 
 ## Related Documentation

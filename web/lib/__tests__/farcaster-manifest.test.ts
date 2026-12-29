@@ -5,19 +5,27 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   accountAssociation,
   APP_ICON_PATH,
+  associationDomain,
   farcasterManifest,
   MANIFEST_CACHE_CONTROL,
   neynarWebhookUrl,
   SPLASH_IMAGE_PATH,
 } from "@/lib/farcaster-manifest";
+import { SITE_URL } from "@/lib/site-metadata";
 
-const ASSOCIATION_ENV = {
+/** The payload the signing tool produces for `domain`: base64url JSON. */
+const payloadFor = (domain: string) => Buffer.from(JSON.stringify({ domain })).toString("base64url");
+
+/** An association signed for `domain`. */
+const associationEnv = (domain: string) => ({
   FARCASTER_ACCOUNT_ASSOCIATION_HEADER: "eyJoZWFkZXIiOnRydWV9",
-  FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD: "eyJkb21haW4iOiJleGFtcGxlLmNvbSJ9",
+  FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD: payloadFor(domain),
   FARCASTER_ACCOUNT_ASSOCIATION_SIGNATURE: "MHhzaWduYXR1cmU",
-};
+});
+const ASSOCIATION_ENV = associationEnv("tagcaster.app");
 const CLIENT_ID = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0";
 const FULL_ENV = { ...ASSOCIATION_ENV, NEYNAR_CLIENT_ID: CLIENT_ID };
+const DEV_ENV = { ...associationEnv("dev.tagcaster.app"), NEYNAR_CLIENT_ID: CLIENT_ID };
 
 describe("farcasterManifest", () => {
   it("passes the miniapp-core manifest schema when the association is set", () => {
@@ -49,7 +57,7 @@ describe("farcasterManifest", () => {
 
   it("names the dev app (any origin but production) Tagcaster Dev", () => {
     expect(farcasterManifest({}, "https://tagcaster.app").miniapp.name).toBe("Tagcaster");
-    const dev = farcasterManifest(FULL_ENV, "https://dev.tagcaster.app");
+    const dev = farcasterManifest(DEV_ENV, "https://dev.tagcaster.app");
     expect(dev.miniapp.name).toBe("Tagcaster Dev");
     expect(dev.miniapp.homeUrl).toBe("https://dev.tagcaster.app/mini");
     expect(domainManifestSchema.safeParse(dev).success).toBe(true);
@@ -63,8 +71,54 @@ describe("farcasterManifest", () => {
     });
     expect("accountAssociation" in farcasterManifest({}, "https://tagcaster.app")).toBe(false);
     expect(
-      accountAssociation({ ...ASSOCIATION_ENV, FARCASTER_ACCOUNT_ASSOCIATION_SIGNATURE: "  " }),
+      accountAssociation({ ...ASSOCIATION_ENV, FARCASTER_ACCOUNT_ASSOCIATION_SIGNATURE: "  " }, "https://tagcaster.app"),
     ).toBeUndefined();
+  });
+});
+
+describe("accountAssociation domain check", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("decodes the signed domain from the base64url payload", () => {
+    expect(associationDomain(payloadFor("dev.tagcaster.app"))).toBe("dev.tagcaster.app");
+    expect(associationDomain("eyJkb21haW4iOiJleGFtcGxlLmNvbSJ9")).toBe("example.com");
+  });
+
+  it("keeps an association signed for the serving domain, without a warning", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(accountAssociation(ASSOCIATION_ENV, "https://tagcaster.app")?.payload).toBe(
+      ASSOCIATION_ENV.FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD,
+    );
+    expect(farcasterManifest(DEV_ENV, "https://dev.tagcaster.app").accountAssociation?.payload).toBe(
+      DEV_ENV.FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD,
+    );
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("drops an association signed for another domain, warning with both domains and no secret material", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // Production's association copied to the dev deployment.
+    const manifest = farcasterManifest(ASSOCIATION_ENV, "https://dev.tagcaster.app");
+    expect("accountAssociation" in manifest).toBe(false);
+    expect(domainMiniAppConfigSchema.safeParse(manifest.miniapp).success).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const message = warn.mock.calls.flat().join(" ");
+    expect(message).toContain("tagcaster.app");
+    expect(message).toContain("dev.tagcaster.app");
+    for (const secret of Object.values(ASSOCIATION_ENV)) expect(message).not.toContain(secret);
+  });
+
+  it("drops an association whose payload does not decode to a domain", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    for (const payload of ["!!not-base64!!", payloadFor("").slice(0, 5), Buffer.from("[1]").toString("base64url"), Buffer.from("null").toString("base64url")]) {
+      const env = { ...ASSOCIATION_ENV, FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD: payload };
+      expect(accountAssociation(env, "https://tagcaster.app")).toBeUndefined();
+      const message = warn.mock.calls.at(-1)?.join(" ") ?? "";
+      expect(message).toContain("tagcaster.app");
+      expect(message).not.toContain(payload);
+      expect(message).not.toContain(ASSOCIATION_ENV.FARCASTER_ACCOUNT_ASSOCIATION_SIGNATURE);
+    }
+    expect(warn).toHaveBeenCalledTimes(4);
   });
 
   it("points webhookUrl at Neynar's event endpoint for the client id, and leaves it out without one", () => {
@@ -80,13 +134,15 @@ describe("GET /.well-known/farcaster.json", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("serves JSON with a short cache", async () => {
-    for (const [key, value] of Object.entries(FULL_ENV)) vi.stubEnv(key, value);
+    // Signed for the domain SITE_URL serves in this test run.
+    const env = { ...associationEnv(new URL(SITE_URL).hostname), NEYNAR_CLIENT_ID: CLIENT_ID };
+    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
     const { GET } = await import("@/app/.well-known/farcaster.json/route");
     const res = GET();
     expect(res.headers.get("content-type")).toMatch(/^application\/json/);
     expect(res.headers.get("cache-control")).toBe(MANIFEST_CACHE_CONTROL);
     const body = await res.json();
-    expect(body.accountAssociation.header).toBe(ASSOCIATION_ENV.FARCASTER_ACCOUNT_ASSOCIATION_HEADER);
+    expect(body.accountAssociation.payload).toBe(env.FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD);
     expect(body.miniapp.webhookUrl).toBe(`https://api.neynar.com/f/app/${CLIENT_ID}/event`);
   });
 });

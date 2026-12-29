@@ -4,8 +4,10 @@ vi.mock("server-only", () => ({}));
 
 import { generateMetadata as siteTagMetadata } from "@/app/(site)/tag/[name]/page";
 import { generateMetadata as miniTagMetadata } from "@/app/mini/tag/[name]/page";
+import { normalizeMachineName } from "@/lib/subgraph";
 import {
   BUTTON_TITLE_MAX,
+  EMBED_URL_MAX,
   miniAppEmbedMetadata,
   openTagButtonTitle,
   tagMiniAppEmbed,
@@ -17,7 +19,9 @@ import {
 } from "@/lib/farcaster-manifest";
 import { SITE_URL, tagImagePath, tagMiniAppImagePath } from "@/lib/site-metadata";
 
-const tagProps = (name: string) => ({ params: Promise.resolve({ name }), searchParams: Promise.resolve({}) });
+const absoluteLength = (path: string) => new URL(path, SITE_URL).toString().length;
+
+const tagProps =(name: string) => ({ params: Promise.resolve({ name }), searchParams: Promise.resolve({}) });
 
 function embedOf(meta: { other?: Record<string, unknown> }): MiniAppEmbed {
   const content = meta.other?.["fc:miniapp"];
@@ -70,8 +74,15 @@ describe("openTagButtonTitle", () => {
   });
 });
 
+/** The embed for a tag that has one. */
+function embedFor(machineName: string, name: string): MiniAppEmbed {
+  const embed = tagMiniAppEmbed(machineName, name);
+  if (!embed) throw new Error(`no embed for ${machineName}`);
+  return embed;
+}
+
 describe("tagMiniAppEmbed", () => {
-  const embed = tagMiniAppEmbed("bitcoin", "#bitcoin");
+  const embed = embedFor("bitcoin", "#bitcoin");
 
   it("follows the miniapp-core embed schema: version 1, https URLs, launch_miniapp", () => {
     expect(embed.version).toBe("1");
@@ -99,10 +110,30 @@ describe("tagMiniAppEmbed", () => {
   });
 
   it("encodes a non-Latin tag in its URLs", () => {
-    const e = tagMiniAppEmbed("餃子の気分", "#餃子の気分");
+    const e = embedFor("餃子の気分", "#餃子の気分");
     expect(e.button.action.url).toBe(`${SITE_URL}/mini/tag/%E9%A4%83%E5%AD%90%E3%81%AE%E6%B0%97%E5%88%86`);
     expect(e.imageUrl).toBe(`${SITE_URL}${tagMiniAppImagePath("餃子の気分")}`);
     expect(e.button.title).toBe("Open #餃子の気分");
+  });
+
+  it("is left out when a URL would pass 1024 characters (long CJK name), kept for a normal tag", () => {
+    // 200 UTF-16 units, the most normalizeMachineName allows: each character is 9 characters percent-encoded.
+    const long = "餃".repeat(200);
+    expect(normalizeMachineName(long)).toBe(long);
+    expect(absoluteLength(tagMiniAppImagePath(long))).toBeGreaterThan(EMBED_URL_MAX);
+    expect(tagMiniAppEmbed(long, `#${long}`)).toBeUndefined();
+    expect(miniAppEmbedMetadata(tagMiniAppEmbed(long, `#${long}`))).toEqual({});
+    // Just under the limit on both URLs: kept, and every URL within 1024.
+    const fits = "餃".repeat(100);
+    const kept = embedFor(fits, `#${fits}`);
+    for (const url of [kept.imageUrl, kept.button.action.url]) expect(url.length).toBeLessThanOrEqual(EMBED_URL_MAX);
+    expect(miniAppEmbedMetadata(embedFor("bitcoin", "#bitcoin")).other?.["fc:miniapp"]).toBeTypeOf("string");
+  });
+
+  it("the site tag page carries no embed for a name whose URLs are too long", async () => {
+    const meta = await siteTagMetadata(tagProps(encodeURIComponent("餃".repeat(200))));
+    expect(meta.other).toBeUndefined();
+    expect(meta.alternates?.canonical).toBeDefined();
   });
 
   it("is written as the fc:miniapp meta tag only (no fc:frame)", () => {
