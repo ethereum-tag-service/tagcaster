@@ -125,6 +125,13 @@ Key environment variables (full list: `.env.example`):
 - Limit: 100 follows per person (`MAX_FOLLOWS`), enforced by `follow_counts` and its CHECK constraint, updated in the same statement as the follow row (`web/lib/db/follows.ts`). Changing the limit needs a migration. `web/lib/db/__tests__/follows.postgres.test.ts` races follows on a real Postgres; opt-in with `TEST_POSTGRES_URL` (local throwaway database).
 - Rate limit: 60 requests per minute per fid, fixed window in the Upstash Redis (`KV_*`, `web/lib/rate-limit.ts`). Fails open: with Redis unset or failing, requests are allowed and the failure is logged by error name.
 
+### Viewer personal data and deletion
+
+`DELETE /api/me/data` (`web/lib/person/api.ts`; 10 per minute per fid) deletes everything the viewer database holds for the signed-in fid, through `deletePersonData` in `web/lib/db/person.ts`, the one place that does. The mini app's About page has the "Delete my data" button (`web/app/mini/DeleteMyData.tsx`); the about text's "Your data" section (`web/components/site/AboutArticle.tsx`) says what is stored.
+
+- A change that adds a table with a `fid` column (digests, a send log, share codes) must extend `deletePersonData`, its seed in `web/lib/db/__tests__/person.test.ts` (the test fails until it does), and the "Your data" text. Deleting must also cancel a digest not yet sent.
+- The wording of "Your data" needs owner approval.
+
 ### Viewer release
 
 Merging to `main` does not put tagcaster.app live. Vercel (project `tagcaster-web`) builds a production deployment that stays unpromoted; a release promotes one deployment by SHA, with owner approval for each promotion. Steps, smoke checks and rollback: [docs/RUNBOOK.md](./docs/RUNBOOK.md#release-the-viewer-tagcasterapp). `dev.tagcaster.app` (branch `dev`) is not a release target.

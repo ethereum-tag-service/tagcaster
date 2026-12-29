@@ -62,10 +62,32 @@ describe("about text", () => {
     const mini = renderToStaticMarkup(<MiniAboutPage />);
     expect(mini).toContain("send no page views");
     expect(mini).toContain("it sends Vercel Web Analytics one event: whether it opened in Farcaster or a web browser");
-    expect(mini).toContain("It sends nothing about your Farcaster account.");
+    expect(mini).toContain("The event carries nothing about your Farcaster account.");
     expect(mini).not.toContain("Google Analytics");
     const site = renderToStaticMarkup(<SiteAboutPage />);
     expect(site).toContain("This site uses Google Analytics and Vercel Web Analytics");
+  });
+
+  it("both say what is stored, why, that it is not public, and name Neynar for notifications", () => {
+    for (const html of [renderToStaticMarkup(<MiniAboutPage />), renderToStaticMarkup(<SiteAboutPage />)]) {
+      expect(html).toContain('<h2 id="your-data">Your data</h2>');
+      expect(html).toContain("your Farcaster ID;");
+      expect(html).toContain("the tags you follow, and when you followed each one;");
+      expect(html).toContain("usage events: today only the time of your first follow, with no tag.");
+      expect(html).toContain("It is not public: it is not shown to anyone and not written onchain.");
+      expect(html).toContain("by Neynar, the service Tagcaster uses to send them");
+      expect(html).toContain("turn off notifications for Tagcaster in your Farcaster client, or remove the mini app.");
+    }
+  });
+
+  it("the mini app's about has the Delete my data control; the site's points to the mini app", () => {
+    const mini = renderToStaticMarkup(<MiniAboutPage />);
+    // Server render: the control starts disabled until the client knows it is inside Farcaster.
+    expect(mini).toMatch(/<button[^>]*disabled=""[^>]*>Delete my data<\/button>/);
+    expect(mini).toContain('role="status"');
+    const site = renderToStaticMarkup(<SiteAboutPage />);
+    expect(site).toContain("open Tagcaster in Farcaster and use Delete my data on its About page");
+    expect(site).not.toContain("<button");
   });
 });
 

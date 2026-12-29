@@ -1,0 +1,9 @@
+/* The mini app's "Delete my data" control (About page). Buttons come from follow.module.css. */
+
+/* The confirm question and the outcome take a line of their own above and below the buttons. */
+.line {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+  color: var(--tc-muted-strong);
+}

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import styles from "@/app/detail.module.css";
 import { etscanChannelUrl } from "@/lib/links";
@@ -16,9 +17,13 @@ function channelAddress(): string | null {
 
 /**
  * The about text, shared by the site's /about and the mini app's /mini/about. `miniApp`: the analytics section says
- * what the mini app does (no page views, one open event: lib/mini/analytics.ts).
+ * what the mini app does (no page views, one open event: lib/mini/analytics.ts), and "Your data" ends with
+ * `deleteControl` (the mini app's Delete my data) instead of a pointer to the mini app.
+ *
+ * "Your data" lists what Tagcaster's database holds per person. A change that stores more (digests, a send log,
+ * share codes) updates it, and deletePersonData in lib/db/person.ts.
  */
-export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
+export function AboutArticle({ miniApp = false, deleteControl }: { miniApp?: boolean; deleteControl?: ReactNode } = {}) {
   const channel = channelAddress();
   const channelLink = channel ? etscanChannelUrl(channel) : null;
   return (
@@ -55,12 +60,51 @@ export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
         <p>
           The mini app&apos;s pages send no page views. Each time the mini app opens, it sends Vercel Web Analytics
           one event: whether it opened in Farcaster or a web browser, and from where in Farcaster (for example a cast
-          or a notification). It sends nothing about your Farcaster account.
+          or a notification). The event carries nothing about your Farcaster account.
         </p>
       ) : (
         <p>
           This site uses Google Analytics and Vercel Web Analytics to count visits and see which pages are read. Google
           Analytics sets cookies; Vercel Web Analytics does not.
+        </p>
+      )}
+
+      <h2 id="your-data">Your data</h2>
+      <p>
+        {miniApp ? null : "You follow tags in the Tagcaster mini app in Farcaster. "}When you follow a tag, the mini app
+        signs you in with Farcaster, and Tagcaster stores:
+      </p>
+      <ul>
+        <li>your Farcaster ID;</li>
+        <li>the tags you follow, and when you followed each one;</li>
+        <li>usage events: today only the time of your first follow, with no tag.</li>
+      </ul>
+      <p>
+        Tagcaster uses this to show the tags you follow and, later, to send you notifications about them. The time of
+        your first follow counts how many people have used following.
+      </p>
+      <p>
+        This data is kept in Tagcaster&apos;s database (Neon, on Vercel). It is not public: it is not shown to anyone
+        and not written onchain. To limit requests, a counter under your Farcaster ID is also kept for up to two
+        minutes (Upstash Redis, on Vercel). Hashtags in your casts are separate: Tagcaster writes them onchain to ETS,
+        where anyone can read them.
+      </p>
+      <p>
+        Permission to send you notifications is held by your Farcaster client and by Neynar, the service Tagcaster uses
+        to send them, not by Tagcaster&apos;s database. Tagcaster sends no notifications yet. To turn them off, turn off
+        notifications for Tagcaster in your Farcaster client, or remove the mini app.
+      </p>
+      {miniApp ? (
+        <>
+          <p>
+            Delete my data removes everything Tagcaster&apos;s database holds for your Farcaster ID, at once. It does
+            not turn off notifications or remove records already onchain.
+          </p>
+          {deleteControl}
+        </>
+      ) : (
+        <p>
+          To delete it all, open Tagcaster in Farcaster and use Delete my data on its About page. Deletion is immediate.
         </p>
       )}
 
