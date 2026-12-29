@@ -1,0 +1,65 @@
+/* The slim tag page's follow button and its 'No casts yet' state. */
+.follow {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 112px;
+  padding: 0 20px;
+  border: 1px solid var(--tc-brand);
+  border-radius: 8px;
+  background: var(--tc-brand);
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--tc-brand-hover);
+  border-color: var(--tc-brand-hover);
+}
+
+/* Followed: the quieter outline, so the action reads as undoing the follow. */
+.followed {
+  background: var(--tc-card);
+  border-color: var(--tc-input-border);
+  color: var(--tc-text);
+}
+
+.followed:hover {
+  background: var(--tc-card);
+  border-color: var(--tc-link);
+}
+
+.button:disabled {
+  cursor: default;
+  background: var(--tc-unavailable-bg);
+  border-color: var(--tc-border);
+  color: var(--tc-muted);
+}
+
+.message {
+  margin: 0;
+  font-size: 14px;
+  color: var(--tc-muted-strong);
+}
+
+.note {
+  margin: 14px 0 0;
+  font-size: 14px;
+  color: var(--tc-muted);
+}
+
+.empty {
+  margin: 12px 0 0;
+  font-size: 17px;
+}
