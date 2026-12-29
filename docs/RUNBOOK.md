@@ -108,6 +108,8 @@ vercel api '/v6/deployments?projectId=tagcaster-web&target=production&limit=5&sl
 
 Use `--raw`: without it the CLI prints a banner line before the JSON. Pick the row whose `meta.githubCommitSha` is the SHA to release and whose state is `READY`. Note its id (`dpl_…`) and URL. Note the deployment that is live now too, for a rollback.
 
+If the SHA adds files under `web/drizzle/` since the live deployment, migrate the production database now, before the smoke: every production deployment, promoted or not, uses that database ([Website database migrations](#website-database-migrations)).
+
 ### 2. Smoke the deployment
 
 Open the deployment's own URL. Vercel Authentication is off for `tagcaster-web` (since 2026-12-29, so that `dev.tagcaster.app` is public), so every deployment URL opens without a login. Check:
@@ -134,7 +136,39 @@ Add a bd comment on the release bead with the promoted SHA and deployment id, an
 
 ### Roll back
 
-Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way.
+Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way. Migrations are additive, so the previous deployment runs on the migrated schema; nothing is migrated down.
+
+### Website database migrations
+
+The viewer has its own Postgres on Neon (Vercel Marketplace), not the processor's database. There are two Neon stores, both with env prefix `DATABASE`, sensitive values and branching off:
+
+| Store | Connected to the `tagcaster-web` environment | Used by |
+|-------|------|---------|
+| `tagcaster-web` | Production only | Every production deployment, promoted or not (tagcaster.app) |
+| `tagcaster-web-preview` | Preview only | All preview deployments and dev.tagcaster.app, sharing one database. It holds no production data |
+
+The app reads `DATABASE_URL` (pooled); migrations use `DATABASE_URL_UNPOOLED` (direct) only. Schema: `web/db/schema.ts`; migrations: `web/drizzle/`.
+
+- Schema change: edit `web/db/schema.ts`, then `cd web && corepack pnpm db:generate`, and commit the new `web/drizzle/` files. Additive changes only (new tables, columns, indexes; a new column is nullable or has a default). `web/lib/db/__tests__/migrations.test.ts` fails on DROP, RENAME, TRUNCATE, a column type change or SET NOT NULL.
+- Both URLs are sensitive on Vercel, so `vercel env pull` does not return them. Copy the direct (unpooled) connection string of the target store from the Neon console (Vercel → Storage → the store → Open in Neon → Connect, pooling off), and note its endpoint host (`ep-…`). Paste it at the hidden prompt, so it is not echoed or kept in shell history:
+
+```bash
+cd web
+read -rs DATABASE_URL_UNPOOLED && export DATABASE_URL_UNPOOLED
+corepack pnpm db:migrate
+unset DATABASE_URL_UNPOOLED
+```
+
+The script prints the database name and a sha256 fingerprint of the host (`Target: database … on host sha256:…`), never the URL. Check that it is the store you meant by comparing that fingerprint with the endpoint host's:
+
+```bash
+printf %s '<endpoint host>' | sha256sum | cut -c1-12
+```
+
+It applies pending migrations in a transaction and is safe to rerun (`Schema is up to date`). A failure prints the error with the host, user and password replaced by `[redacted]`.
+
+- **Production** (store `tagcaster-web`): the release owner runs it before smoking a deployment whose SHA adds migrations (step 1 above).
+- **Preview** (store `tagcaster-web-preview`): run it once per new migration, before or right after merging it to `main` or syncing it to `dev`. Previews and dev.tagcaster.app share this database, so one run covers them all. Until it runs, their follow features fail; the rest of the site does not use the database.
 
 ## Test the mini app on dev.tagcaster.app
 
