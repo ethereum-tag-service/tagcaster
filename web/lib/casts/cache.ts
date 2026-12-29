@@ -1,6 +1,6 @@
 import "server-only";
 
-import { Redis } from "@upstash/redis";
+import { createUpstashRedis } from "@/lib/redis";
 import type { Cast } from "./types";
 
 // Per-cast cache entries in Upstash Redis, one key per cast hash.
@@ -11,7 +11,6 @@ export const FOUND_FRESH_MS = 6 * 60 * 60 * 1000;
 /** Redis keeps found entries this long, so a stale copy can stand in when Neynar fails. */
 export const FOUND_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const NOT_FOUND_TTL_SECONDS = 60 * 60;
-const REDIS_TIMEOUT_MS = 1_500;
 
 export type CachedResult = { status: "found"; cast: Cast } | { status: "not_found" };
 
@@ -59,18 +58,9 @@ export function parseCacheEntry(value: unknown, hash: string): CacheEntry | null
  * Returns null when either is unset.
  */
 export function createUpstashStore(env: NodeJS.ProcessEnv = process.env): CastCacheStore | null {
-  const url = env.KV_REST_API_URL;
-  const token = env.KV_REST_API_TOKEN;
-  if (!url || !token) return null;
-
-  const redis = new Redis({
-    url,
-    token,
-    // A slow or down Redis must not hold up the page: one retry, short timeout.
-    retry: { retries: 1, backoff: () => 100 },
-    signal: () => AbortSignal.timeout(REDIS_TIMEOUT_MS),
-    enableTelemetry: false,
-  });
+  // A slow or down Redis must not hold up the page: one retry, short timeout (lib/redis.ts).
+  const redis = createUpstashRedis(env);
+  if (!redis) return null;
 
   return {
     async mget(keys) {

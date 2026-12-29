@@ -11,6 +11,7 @@ import * as schema from "@/db/schema";
 vi.mock("server-only", () => ({}));
 
 const { addFollow, deletePersonData, listFollows, removeFollow } = await import("@/lib/db/follows");
+const { MAX_FOLLOWS } = schema;
 
 // In-process Postgres (PGlite, WASM): the real migrations, no network.
 const migrationsFolder = path.resolve(__dirname, "../../../drizzle");
@@ -19,6 +20,11 @@ const db = drizzle({ client, schema });
 
 async function rows<T>(query: ReturnType<typeof sql>): Promise<T[]> {
   return (await db.execute(query)).rows as T[];
+}
+
+async function countOf(fid: number): Promise<number | null> {
+  const [row] = await rows<{ count: number }>(sql`SELECT count FROM follow_counts WHERE fid = ${fid}`);
+  return row ? row.count : null;
 }
 
 async function eventsFor(fid: number) {
@@ -36,7 +42,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.execute(sql`TRUNCATE follows, events`);
+  await db.execute(sql`TRUNCATE follows, events, follow_counts`);
 });
 
 describe("schema from migrations", () => {
@@ -94,21 +100,22 @@ describe("schema from migrations", () => {
 
 describe("addFollow", () => {
   it("adds a follow and records first_follow with no tag", async () => {
-    expect(await addFollow(db, 42, "art", "Art")).toEqual({ added: true, firstFollow: true });
+    expect(await addFollow(db, 42, "art", "Art")).toEqual({ status: "added", display: "Art", firstFollow: true });
     expect(await listFollows(db, 42)).toEqual([{ machineName: "art", display: "Art", createdAt: expect.any(Date) }]);
     expect(await eventsFor(42)).toEqual([{ type: "first_follow", tag: null, reference: null }]);
   });
 
   it("is idempotent for the same pair and keeps the first display", async () => {
     await addFollow(db, 42, "art", "Art");
-    expect(await addFollow(db, 42, "art", "ART")).toEqual({ added: false, firstFollow: false });
+    expect(await addFollow(db, 42, "art", "ART")).toEqual({ status: "exists", display: "Art" });
+    expect(await countOf(42)).toBe(1);
     expect(await listFollows(db, 42)).toEqual([{ machineName: "art", display: "Art", createdAt: expect.any(Date) }]);
     expect(await eventsFor(42)).toHaveLength(1);
   });
 
   it("records first_follow only for the first tag", async () => {
     await addFollow(db, 42, "art", "Art");
-    expect(await addFollow(db, 42, "music", "Music")).toEqual({ added: true, firstFollow: false });
+    expect(await addFollow(db, 42, "music", "Music")).toEqual({ status: "added", display: "Music", firstFollow: false });
     expect(await eventsFor(42)).toHaveLength(1);
   });
 
@@ -117,13 +124,74 @@ describe("addFollow", () => {
     expect(await removeFollow(db, 42, "art")).toBe(true);
     expect(await listFollows(db, 42)).toEqual([]);
     expect(await eventsFor(42)).toHaveLength(1);
-    expect(await addFollow(db, 42, "art", "Art")).toEqual({ added: true, firstFollow: false });
+    expect(await addFollow(db, 42, "art", "Art")).toEqual({ status: "added", display: "Art", firstFollow: false });
     expect(await eventsFor(42)).toHaveLength(1);
   });
 
   it("keeps people separate", async () => {
     await addFollow(db, 1, "art", "Art");
-    expect(await addFollow(db, 2, "art", "Art")).toEqual({ added: true, firstFollow: true });
+    expect(await addFollow(db, 2, "art", "Art")).toEqual({ status: "added", display: "Art", firstFollow: true });
+  });
+
+  it("refuses the 101st follow and changes nothing; a repeat follow at the limit is still harmless", async () => {
+    for (let i = 0; i < MAX_FOLLOWS; i++) {
+      expect((await addFollow(db, 42, `tag${i}`, `Tag${i}`)).status).toBe("added");
+    }
+    expect(await countOf(42)).toBe(MAX_FOLLOWS);
+    expect(await addFollow(db, 42, "one-more", "one-more")).toEqual({ status: "limit" });
+    expect(await addFollow(db, 42, "tag7", "TAG7")).toEqual({ status: "exists", display: "Tag7" });
+    expect(await listFollows(db, 42)).toHaveLength(MAX_FOLLOWS);
+    expect(await countOf(42)).toBe(MAX_FOLLOWS);
+    // Another person is not affected.
+    expect((await addFollow(db, 7, "one-more", "one-more")).status).toBe("added");
+    // After an unfollow there is room for one.
+    expect(await removeFollow(db, 42, "tag0")).toBe(true);
+    expect((await addFollow(db, 42, "one-more", "one-more")).status).toBe("added");
+    expect(await addFollow(db, 42, "another", "another")).toEqual({ status: "limit" });
+  });
+
+  it("two concurrent follows at 99: exactly one is added", async () => {
+    for (let i = 0; i < MAX_FOLLOWS - 1; i++) await addFollow(db, 42, `tag${i}`, `tag${i}`);
+    const results = await Promise.all([addFollow(db, 42, "a", "a"), addFollow(db, 42, "b", "b")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["added", "limit"]);
+    expect(await listFollows(db, 42)).toHaveLength(MAX_FOLLOWS);
+    expect(await countOf(42)).toBe(MAX_FOLLOWS);
+  });
+
+  it("the CHECK constraint keeps follow_counts between 0 and 100", async () => {
+    await expect(db.execute(sql`INSERT INTO follow_counts (fid, count) VALUES (1, 101)`)).rejects.toThrow();
+    await expect(db.execute(sql`INSERT INTO follow_counts (fid, count) VALUES (1, -1)`)).rejects.toThrow();
+  });
+
+  it("maps the count's CHECK violation (wrapped by drizzle) to status limit; other errors propagate", async () => {
+    // PGlite runs one statement at a time, so it can't produce the race where
+    // the increment fails the constraint; follows.postgres.test.ts runs it on
+    // Postgres. Here: the error mapping alone.
+    const failingDb = (cause: object) =>
+      ({
+        execute: async () => {
+          throw Object.assign(new Error("Failed query"), { cause });
+        },
+      }) as unknown as typeof db;
+    expect(
+      await addFollow(failingDb({ code: "23514", constraint: "follow_counts_count_range" }), 42, "a", "a"),
+    ).toEqual({ status: "limit" });
+    await expect(addFollow(failingDb({ code: "23514", constraint: "other_check" }), 42, "a", "a")).rejects.toThrow(
+      "Failed query",
+    );
+    await expect(addFollow(failingDb({ code: "08006" }), 42, "a", "a")).rejects.toThrow("Failed query");
+  });
+
+  it("keeps follow_counts equal to the number of follows", async () => {
+    await addFollow(db, 42, "art", "Art");
+    await addFollow(db, 42, "music", "Music");
+    await addFollow(db, 42, "art", "Art");
+    expect(await countOf(42)).toBe(2);
+    await removeFollow(db, 42, "art");
+    await removeFollow(db, 42, "art");
+    expect(await countOf(42)).toBe(1);
+    await removeFollow(db, 42, "music");
+    expect(await countOf(42)).toBe(0);
   });
 
   it("rejects an invalid fid or empty tag", async () => {
@@ -159,6 +227,23 @@ describe("deletePersonData", () => {
     expect(await eventsFor(42)).toEqual([]);
     expect(await listFollows(db, 7)).toHaveLength(1);
     expect(await eventsFor(7)).toHaveLength(1);
+    expect(await countOf(42)).toBeNull();
+    expect(await countOf(7)).toBe(1);
+  });
+
+  it("keeps the count consistent when the person follows again after a delete", async () => {
+    await addFollow(db, 42, "art", "Art");
+    await addFollow(db, 42, "music", "Music");
+    await deletePersonData(db, 42);
+    expect(await countOf(42)).toBeNull();
+    expect((await addFollow(db, 42, "film", "Film")).status).toBe("added");
+    expect(await listFollows(db, 42)).toHaveLength(1);
+    expect(await countOf(42)).toBe(1);
+    expect(await removeFollow(db, 42, "film")).toBe(true);
+    expect(await countOf(42)).toBe(0);
+    // A person with a counter at 0 and no follows: deleted cleanly.
+    expect(await deletePersonData(db, 42)).toEqual({ follows: 0, events: 1 });
+    expect(await countOf(42)).toBeNull();
   });
 
   it("is a no-op for an unknown person", async () => {
