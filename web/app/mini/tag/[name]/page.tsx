@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Feed, FeedSkeleton } from "@/components/feed/Feed";
+import { FollowButton } from "@/app/mini/FollowButton";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import detail from "@/app/detail.module.css";
 import { miniPageMetadata, tagImagePath } from "@/lib/site-metadata";
@@ -51,6 +52,8 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
     notFound();
   }
   const tag = await loadSubgraph("tag", () => getTag(name));
+  // No such tag: a 404 (not-found.tsx here shows 'No casts yet' when the person follows it). An outage (!tag.ok) is
+  // never a 404: the page renders with the feed's error state.
   if (tag.ok && !tag.value) notFound();
   const info = tag.ok ? tag.value : null;
   const machineName = info?.machineName ?? name;
@@ -61,6 +64,8 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
       <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
       <h1 className={`${styles.title} ${styles.tagTitle}`}>{display}</h1>
       <p className={styles.tagSubtitle}>Casts tagged with {display} on Farcaster</p>
+      {/* Shown on an outage too: the follow API does not depend on the subgraph. */}
+      <FollowButton tag={{ display: display.slice(1), machineName }} />
       <section aria-label={`Casts tagged ${display}`} className={styles.feed}>
         <Suspense key={cursor ?? ""} fallback={<FeedSkeleton />}>
           <TagFeed
