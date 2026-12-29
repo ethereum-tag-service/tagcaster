@@ -89,8 +89,10 @@
   font-size: 14px;
 }
 
-.siteTop {
+.tagSubtitle {
+  margin: 0;
   font-size: 14px;
+  color: var(--tc-muted);
 }
 
 .tagTitle {

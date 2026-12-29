@@ -8,7 +8,7 @@ import { miniPageMetadata, tagImagePath } from "@/lib/site-metadata";
 import { getTag, getTagFeed, normalizeMachineName } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
 import { hashtag } from "@/lib/view/format";
-import { MINI_LINKS, siteUrl, tagHref } from "@/lib/view/link-scheme";
+import { MINI_LINKS, tagHref } from "@/lib/view/link-scheme";
 import { loadFeed, loadSubgraph } from "@/lib/view/load";
 import { cursorParam, decodeSegment } from "@/lib/view/params";
 import styles from "../../mini.module.css";
@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   );
 }
 
-/** A tag's casts in the mini app. Hashtags stay in the mini app; taggers and the full tag page open the site. */
+/** A tag's casts in the mini app. Hashtags stay in the mini app; taggers open the site. */
 export default async function MiniTagPage({ params, searchParams }: Props) {
   const name = decodeSegment((await params).name);
   const cursor = cursorParam((await searchParams).cursor);
@@ -60,9 +60,7 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
     <main id="main" className={styles.main}>
       <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
       <h1 className={`${styles.title} ${styles.tagTitle}`}>{display}</h1>
-      <a href={siteUrl(tagHref(machineName))} className={styles.siteTop}>
-        {display} on tagcaster.app
-      </a>
+      <p className={styles.tagSubtitle}>Casts tagged with {display} on Farcaster</p>
       <section aria-label={`Casts tagged ${display}`} className={styles.feed}>
         <Suspense key={cursor ?? ""} fallback={<FeedSkeleton />}>
           <TagFeed
