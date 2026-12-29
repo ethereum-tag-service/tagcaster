@@ -3,6 +3,7 @@
 import { track } from "@vercel/analytics";
 import { useEffect } from "react";
 import { type MiniAppEntryType, type MiniAppOpen, sendMiniAppOpen } from "@/lib/mini/analytics";
+import { type MiniAuth, setMiniAuth } from "@/lib/mini/api-client";
 import { startMiniApp } from "@/lib/mini/bridge";
 
 // MINIAPP_ENTRIES must list exactly the installed SDK's location types: typecheck fails when they drift apart.
@@ -30,6 +31,9 @@ function sendOpen(open: MiniAppOpen): void {
  * app/mini/__tests__/sdk-boundary.test.ts) and hands it to startMiniApp. Renders nothing. Outside a Farcaster client,
  * or if the SDK fails to load, the page keeps its plain links.
  *
+ * Once startMiniApp has decided, it hands the SDK's Quick Auth to lib/mini/api-client.ts (setMiniAuth): the handle in a
+ * confirmed client, null otherwise, so the follow button can tell "outside Farcaster" from "not known yet".
+ *
  * `analytics` (analyticsEnabled(), production only): send the page's one open event. Off: nothing is sent.
  */
 export function MiniAppSdk({ analytics = false }: { analytics?: boolean } = {}) {
@@ -38,12 +42,18 @@ export function MiniAppSdk({ analytics = false }: { analytics?: boolean } = {}) 
     let cleanup: (() => void) | null = null;
     const onOpen = analytics ? sendOpen : undefined;
     import("@farcaster/miniapp-sdk")
-      .then(({ sdk }) => startMiniApp(sdk, document, isFramed(), onOpen))
+      .then(async ({ sdk }) => {
+        const stop = await startMiniApp(sdk, document, isFramed(), onOpen);
+        // Quick Auth for our API (lib/mini/api-client.ts) only inside a confirmed client; null elsewhere.
+        const auth: MiniAuth = sdk.quickAuth;
+        setMiniAuth(stop ? auth : null);
+        return stop;
+      })
       .then((stop) => {
         if (cancelled) stop?.();
         else cleanup = stop;
       })
-      .catch(() => {});
+      .catch(() => setMiniAuth(null));
     return () => {
       cancelled = true;
       cleanup?.();
