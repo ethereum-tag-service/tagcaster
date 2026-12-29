@@ -6,7 +6,7 @@ import {
   isFollowingResponse,
   loadFollowing,
   matchedLabel,
-  onlyFollowed,
+  withoutUnfollowed,
   type FollowingCard,
 } from "@/lib/mini/following";
 
@@ -40,16 +40,22 @@ describe("appendCards", () => {
   });
 });
 
-describe("onlyFollowed", () => {
+describe("withoutUnfollowed", () => {
   it("drops an unfollowed tag from the labels, and a card left with none", () => {
     const cards = [card("3", ["a", "b"]), card("2", ["b"]), card("1", ["a"])];
-    const after = onlyFollowed(cards, [{ tag: "a", display: "A" }]);
+    const after = withoutUnfollowed(cards, new Set(["b"]));
     expect(after.map((c) => [c.key, c.matched])).toEqual([
       ["3", ["a"]],
       ["1", ["a"]],
     ]);
     // Unchanged cards are the same objects.
     expect(after[1]).toBe(cards[2]);
+  });
+
+  it("keeps tags it was not told about (followed on another device), and the list itself when nothing was unfollowed", () => {
+    const cards = [card("2", ["new"]), card("1", ["a"])];
+    expect(withoutUnfollowed(cards, new Set(["a"])).map((c) => c.key)).toEqual(["2"]);
+    expect(withoutUnfollowed(cards, new Set())).toBe(cards);
   });
 });
 

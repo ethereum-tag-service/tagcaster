@@ -9,7 +9,7 @@ import {
   appendCards,
   loadFollowing,
   matchedLabel,
-  onlyFollowed,
+  withoutUnfollowed,
   type FollowedTag,
   type FollowingCard,
   type FollowingResponse,
@@ -58,17 +58,23 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   const [timeline, setTimeline] = useState<Timeline>({ kind: "loading" });
   // Each newest-page load gets a number; an answer for an older number (a filter changed since) is dropped.
   const load = useRef(0);
-  // The follow list as of the last change, for answers that arrive after it (an older page, an unfollow).
+  // The follow list as of the last change, for an unfollow's answer.
   const followsRef = useRef<FollowedTag[]>([]);
   useEffect(() => {
     followsRef.current = follows;
   }, [follows]);
+  // The filter now, for answers that arrive after it changed (an unfollow's).
+  const filterRef = useRef<string | null>(null);
+  // Tags unfollowed on this page. Any answer may have been read before the unfollow (the server reads the list per
+  // request), so they are taken out of every answer: the row and the cards. This page cannot follow a tag again (that
+  // is on the tag page, a new page load of the home), so the set only grows while it is shown.
+  const unfollowed = useRef<Set<string>>(new Set());
 
   const applyFirst = useCallback((data: FollowingResponse) => {
-    setFollows(data.follows);
+    setFollows(data.follows.filter((f) => !unfollowed.current.has(f.tag)));
     setTimeline(
       data.feed
-        ? { kind: "ready", feed: data.feed, more: "idle" }
+        ? { kind: "ready", feed: { ...data.feed, cards: withoutUnfollowed(data.feed.cards, unfollowed.current) }, more: "idle" }
         : { kind: "error", message: SUBGRAPH_ERROR_COPY },
     );
   }, []);
@@ -94,6 +100,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         if (!cancelled) setHome({ kind: "top", message: null });
         return;
       }
+      // A cleaned-up effect (StrictMode runs effects twice) sends nothing.
+      if (cancelled) return;
       const result = await loadFollowing(client);
       if (cancelled || n !== load.current) return;
       if (!result.ok) {
@@ -119,8 +127,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         if (current.kind !== "ready") return current;
         if (!result.ok) return { ...current, more: { error: result.message } };
         if (!result.data.feed) return { ...current, more: { error: SUBGRAPH_ERROR_COPY } };
-        // The list shown stays the source of the row; an older page asked for before an unfollow drops that tag here.
-        const older = onlyFollowed(result.data.feed.cards, followsRef.current);
+        // Only tags unfollowed here are removed: a tag followed elsewhere since keeps its casts, as the cursor moves on.
+        const older = withoutUnfollowed(result.data.feed.cards, unfollowed.current);
         return {
           kind: "ready",
           more: "idle",
@@ -135,7 +143,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   };
 
   const choose = (tag: string | null) => {
-    if (tag === filter) return;
+    if (tag === filterRef.current) return;
+    filterRef.current = tag;
     setFilter(tag);
     loadNewest(tag);
   };
@@ -154,13 +163,18 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         setRowMessage(result.message);
         return;
       }
+      unfollowed.current.add(f.tag);
       const remaining = followsRef.current.filter((x) => x.tag !== f.tag);
       followsRef.current = remaining;
       setFollows(remaining);
       setTimeline((current) =>
-        current.kind === "ready" ? { ...current, feed: { ...current.feed, cards: onlyFollowed(current.feed.cards, remaining) } } : current,
+        current.kind === "ready"
+          ? { ...current, feed: { ...current.feed, cards: withoutUnfollowed(current.feed.cards, unfollowed.current) } }
+          : current,
       );
-      if (filter === f.tag) {
+      // The filter as it is now: a tag chosen while the DELETE was out stays chosen.
+      if (filterRef.current === f.tag) {
+        filterRef.current = null;
         setFilter(null);
         if (remaining.length > 0) loadNewest(null);
       }

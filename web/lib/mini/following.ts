@@ -84,14 +84,16 @@ export function appendCards(shown: FollowingCard[], older: FollowingCard[]): Fol
 }
 
 /**
- * The cards for the tags followed now: an unfollowed tag leaves each card's labels, and a card that carried no other
- * followed tag leaves the timeline. Used after an unfollow, and on an older page that was asked for before one.
- * Paging continues from the same cursor; the server reads the new follow list on the next page.
+ * The cards without the tags unfollowed on this page: such a tag leaves each card's labels, and a card that carried no
+ * other followed tag leaves the timeline. Used after an unfollow, and on any page whose answer may have been read
+ * before one (a newest or older page in flight). Only those tags are removed: a tag the server lists that this page
+ * has not seen (followed on another device) stays. Paging continues from the same cursor; the server reads the new
+ * follow list on the next page.
  */
-export function onlyFollowed(cards: FollowingCard[], follows: FollowedTag[]): FollowingCard[] {
-  const followed = new Set(follows.map((f) => followKey(f.tag)));
+export function withoutUnfollowed(cards: FollowingCard[], unfollowed: ReadonlySet<string>): FollowingCard[] {
+  if (unfollowed.size === 0) return cards;
   return cards.flatMap((c) => {
-    const matched = c.matched.filter((m) => followed.has(m));
+    const matched = c.matched.filter((m) => !unfollowed.has(m));
     if (matched.length === c.matched.length) return [c];
     return matched.length > 0 ? [{ ...c, matched }] : [];
   });
