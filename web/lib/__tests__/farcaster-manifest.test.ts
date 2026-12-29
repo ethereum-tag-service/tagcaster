@@ -44,7 +44,15 @@ describe("farcasterManifest", () => {
 
   it("asks hosts not to index any origin but production", () => {
     expect(farcasterManifest({}, "https://tagcaster.app").miniapp.noindex).toBe(false);
-    expect(farcasterManifest({}, "https://dev.example.org").miniapp.noindex).toBe(true);
+    expect(farcasterManifest({}, "https://dev.tagcaster.app").miniapp.noindex).toBe(true);
+  });
+
+  it("names the dev app (any origin but production) Tagcaster Dev", () => {
+    expect(farcasterManifest({}, "https://tagcaster.app").miniapp.name).toBe("Tagcaster");
+    const dev = farcasterManifest(FULL_ENV, "https://dev.tagcaster.app");
+    expect(dev.miniapp.name).toBe("Tagcaster Dev");
+    expect(dev.miniapp.homeUrl).toBe("https://dev.tagcaster.app/mini");
+    expect(domainManifestSchema.safeParse(dev).success).toBe(true);
   });
 
   it("includes the association only when all three parts are set", () => {

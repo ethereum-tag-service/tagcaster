@@ -7,7 +7,10 @@
 import { MINI_BASE, SITE_DESCRIPTION, SITE_TAGLINE, SITE_TITLE } from "./site";
 import { SITE_IMAGE_PATH, SITE_URL } from "./site-metadata";
 
-/** The production origin. Any other origin (a Vercel preview, a dev domain) asks hosts not to index the app. */
+/**
+ * The production origin. Any other origin (dev.tagcaster.app, a Vercel preview) is named "Tagcaster Dev" and asks
+ * hosts not to index the app.
+ */
 const PRODUCTION_SITE_URL = "https://tagcaster.app";
 
 /** Icon (1024x1024, RGB, no alpha) and splash image (200x200), rendered by `assets/app-icons/render.sh`. */
@@ -50,11 +53,13 @@ export function farcasterManifest(env: ManifestEnv, siteUrl: string = SITE_URL) 
   const url = (path: string) => new URL(path, siteUrl).toString();
   const association = accountAssociation(env);
   const webhookUrl = neynarWebhookUrl(env.NEYNAR_CLIENT_ID);
+  // dev.tagcaster.app (and any preview) is a separate Farcaster app; its name tells it apart in the client.
+  const production = new URL(siteUrl).origin === PRODUCTION_SITE_URL;
   return {
     ...(association ? { accountAssociation: association } : {}),
     miniapp: {
       version: "1" as const,
-      name: SITE_TITLE,
+      name: production ? SITE_TITLE : `${SITE_TITLE} Dev`,
       homeUrl: url(MINI_BASE),
       iconUrl: url(APP_ICON_PATH),
       splashImageUrl: url(SPLASH_IMAGE_PATH),
@@ -69,7 +74,7 @@ export function farcasterManifest(env: ManifestEnv, siteUrl: string = SITE_URL) 
       ogTitle: SITE_TITLE,
       ogDescription: SITE_TAGLINE,
       ogImageUrl: url(SITE_IMAGE_PATH),
-      noindex: new URL(siteUrl).origin !== PRODUCTION_SITE_URL,
+      noindex: !production,
     },
   };
 }
