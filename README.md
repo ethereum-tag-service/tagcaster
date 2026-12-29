@@ -145,7 +145,7 @@ Operating the live instance (start/stop, balances, failed jobs, signer rotation)
 
 ## web/
 
-`web/` is the Tagcaster viewer: a read-only Next.js app that shows Farcaster casts Tagcaster tagged onchain. It is a separate package with its own `package.json` and `pnpm-lock.yaml`, not a workspace member, and is not part of the processor image (`.dockerignore` excludes it). It deploys on Vercel with project root directory `web/`. Environment variable names are in `web/.env.example`. It reads tagging records from the ETS subgraph, server-side only.
+`web/` is the Tagcaster viewer: a read-only Next.js app that shows Farcaster casts Tagcaster tagged onchain. It is a separate package with its own `package.json` and `pnpm-lock.yaml`, not a workspace member, and is not part of the processor image (`.dockerignore` excludes it). It deploys on Vercel with project root directory `web/`. A merge to `main` builds a production deployment but does not put it live: tagcaster.app is released by promoting a deployment by SHA, with owner approval ([runbook](./docs/RUNBOOK.md#release-the-viewer-tagcasterapp)). Environment variable names are in `web/.env.example`. It reads tagging records from the ETS subgraph, server-side only.
 
 - `SUBGRAPH_URL` is the GraphQL endpoint and never carries an API key. Testnet uses The Graph gateway deployment URL in `web/.env.example`; Graph Studio is a key-free fallback.
 - `SUBGRAPH_API_KEY` is required when `SUBGRAPH_URL` is `https://gateway.thegraph.com/…`. It is sent as `Authorization: Bearer <key>` to that host only, over https on the default port, and ignored for any other URL. A `SUBGRAPH_URL` on any host with a key-shaped path segment or userinfo fails config, as does a gateway URL over http or on another port.
@@ -154,7 +154,7 @@ Operating the live instance (start/stop, balances, failed jobs, signer rotation)
 
 ## Not wired yet
 
-- **Deploy from CI.** There is no deploy workflow. Deploys run `scripts/deploy-flyio.sh` by hand (see `docs/RUNBOOK.md`).
+- **Deploy from CI.** There is no deploy workflow. Processor deploys run `scripts/deploy-flyio.sh` by hand, and viewer releases are promoted by hand (see `docs/RUNBOOK.md`).
 - **Dashboards and alerts.** None ship with this repo (`ets-ipxu`).
 
 ## Related Documentation

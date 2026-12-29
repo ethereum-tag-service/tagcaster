@@ -90,6 +90,52 @@ The script prints a sha256 fingerprint of each secret it stages: check the Alche
 
 Migrations run before the new version starts; a failed migration keeps the running version. Merging to `main` does not deploy the processor. After a deploy, check the startup log line `Direct submitter configured` (`dryRun`, signer, submitter) and run the daily check.
 
+## Release the viewer (tagcaster.app)
+
+The viewer (`web/`) is released by promoting a deployment, chosen by commit SHA. Merging to `main` does not change tagcaster.app.
+
+- Each merge to `main` builds a production deployment in the Vercel project `tagcaster-web` (team `ethereum-tag-service`). It is not live: the project does not assign the custom domains to new production builds (`autoAssignCustomDomains` off since 2026-12-17).
+- tagcaster.app changes only when someone promotes a deployment. Each promotion needs owner approval.
+- `dev.tagcaster.app` is the dev Farcaster app, deployed from the `dev` branch. It is not a release target.
+- `VERCEL_TOKEN` comes from the operator's shell environment. Never print it.
+
+### 1. Find the deployment for the SHA
+
+```bash
+vercel api '/v6/deployments?projectId=tagcaster-web&target=production&limit=5&slug=ethereum-tag-service' --raw \
+  | jq -r '.deployments[] | [.uid, .meta.githubCommitSha, .readyState, .url] | @tsv'
+```
+
+Use `--raw`: without it the CLI prints a banner line before the JSON. Pick the row whose `meta.githubCommitSha` is the SHA to release and whose state is `READY`. Note its id (`dpl_…`) and URL. Note the deployment that is live now too, for a rollback.
+
+### 2. Smoke the deployment
+
+Open the deployment's own URL. Vercel Deployment Protection is on, so it needs a browser logged in to Vercel (or a protection bypass). Check:
+
+- `/` (home) lists recent records.
+- A tag page, such as `/tag/<name>` for a tag on the home page.
+- `/tags`
+- `/about`
+- `/.well-known/farcaster.json` returns the manifest JSON.
+- `/mini` loads, with the testnet notice.
+
+### 3. Promote (owner approval)
+
+```bash
+vercel promote <dpl_id> --scope ethereum-tag-service --yes </dev/null
+vercel promote status tagcaster-web --scope ethereum-tag-service </dev/null
+```
+
+Then open https://tagcaster.app and check the home page.
+
+### 4. Record it
+
+Add a bd comment on the release bead with the promoted SHA and deployment id, and the id of the deployment it replaced.
+
+### Roll back
+
+Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way.
+
 ## Balances
 
 | Wallet | Pays | Refilled by |
@@ -386,7 +432,7 @@ Before step 11, `scripts/daily-check.mjs` defaulted to the 2026-11-25 channel. U
 1. Set `TAGCASTER_CHANNEL_ADDRESS` = `V2` for Production in the Vercel project `tagcaster-web`.
 2. Env changes take effect only in a new build, so build the production SHA again.
 3. Smoke the new deployment: the feed lists the first v2 records.
-4. Promote it by SHA (`tagcaster-0of`). To roll back, promote the previous deployment.
+4. Promote it by SHA ([Release the viewer](#release-the-viewer-tagcasterapp)). To roll back, promote the previous deployment.
 
 The viewer's GraphQL documents validate against v0.1.6.
 
