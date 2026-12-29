@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import { farcasterCastUrl } from "@/lib/links";
-import { handleMiniClick, miniLinkAction, safeAreaPadding, startMiniApp, type MiniSdk } from "@/lib/mini/bridge";
+import { DETECT_TIMEOUT_MS, handleMiniClick, miniLinkAction, safeAreaPadding, startMiniApp, type MiniSdk } from "@/lib/mini/bridge";
 
 const ORIGIN = "https://tagcaster.app";
 const HASH = "0x6a112e2d35e2d2008e25dd29811e8769d1edd9ca";
 
 function mockSdk({ inMiniApp = true, context = {} as unknown, detectFails = false } = {}) {
   return {
-    isInMiniApp: vi.fn(() => (detectFails ? Promise.reject(new Error("no host")) : Promise.resolve(inMiniApp))),
+    isInMiniApp: vi.fn<(timeoutMs?: number) => Promise<boolean>>(() =>
+      detectFails ? Promise.reject(new Error("no host")) : Promise.resolve(inMiniApp),
+    ),
     context: Promise.resolve(context) as MiniSdk["context"],
     actions: {
-      ready: vi.fn(() => Promise.resolve()),
+      ready: vi.fn<() => Promise<void>>(() => Promise.resolve()),
       openUrl: vi.fn<(url: string) => Promise<void>>(() => Promise.resolve()),
       viewCast: vi.fn<(options: { hash: string }) => Promise<void>>(() => Promise.resolve()),
     },
@@ -143,8 +145,9 @@ describe("startMiniApp", () => {
   it("inside a client: pads by the safe areas, calls ready() once, routes clicks; cleanup undoes it", async () => {
     const sdk = mockSdk({ context: { client: { safeAreaInsets: { top: 47, bottom: 34, left: 0, right: 0 } } } });
     const doc = fakeDoc();
-    const stop = await startMiniApp(sdk, doc);
+    const stop = await startMiniApp(sdk, doc, true);
     expect(stop).toBeTypeOf("function");
+    expect(sdk.isInMiniApp).toHaveBeenCalledWith(DETECT_TIMEOUT_MS);
     expect(sdk.actions.ready).toHaveBeenCalledOnce();
     expect(doc.body.style).toEqual({ paddingTop: "47px", paddingBottom: "34px", paddingLeft: "0px", paddingRight: "0px" });
 
@@ -156,7 +159,7 @@ describe("startMiniApp", () => {
     expect(doc.body.style).toEqual({ paddingTop: "", paddingBottom: "", paddingLeft: "", paddingRight: "" });
 
     // A second start (Strict Mode, remount) does not call ready() again.
-    const again = await startMiniApp(sdk, doc);
+    const again = await startMiniApp(sdk, doc, true);
     expect(sdk.actions.ready).toHaveBeenCalledOnce();
     again?.();
   });
@@ -164,19 +167,54 @@ describe("startMiniApp", () => {
   it("without safe-area insets, leaves the body padding alone", async () => {
     const sdk = mockSdk({ context: { client: {} } });
     const doc = fakeDoc();
-    await startMiniApp(sdk, doc);
+    await startMiniApp(sdk, doc, true);
     expect(doc.body.style.paddingTop).toBe("");
     expect(sdk.actions.ready).toHaveBeenCalledOnce();
   });
 
-  it("outside a client, or when detection fails: nothing changes", async () => {
+  it("a plain top-level browser page: nothing changes, not even ready(), and no detection", async () => {
+    const sdk = mockSdk();
+    const doc = fakeDoc();
+    expect(await startMiniApp(sdk, doc, false)).toBeNull();
+    expect(doc.listeners.size).toBe(0);
+    expect(doc.body.style.paddingTop).toBe("");
+    expect(sdk.actions.ready).not.toHaveBeenCalled();
+    expect(sdk.isInMiniApp).not.toHaveBeenCalled();
+  });
+
+  it("framed but detection says no or fails (slow host context): ready() is still called, links stay plain", async () => {
     for (const sdk of [mockSdk({ inMiniApp: false }), mockSdk({ detectFails: true })]) {
       const doc = fakeDoc();
-      expect(await startMiniApp(sdk, doc)).toBeNull();
+      expect(await startMiniApp(sdk, doc, true)).toBeNull();
+      expect(sdk.actions.ready).toHaveBeenCalledOnce();
       expect(doc.listeners.size).toBe(0);
       expect(doc.body.style.paddingTop).toBe("");
-      expect(sdk.actions.ready).not.toHaveBeenCalled();
     }
+  });
+
+  it("ready() is sent before detection settles, and the cleanup is returned even if ready() never settles", async () => {
+    const sdk = mockSdk({ context: { client: { safeAreaInsets: { top: 10, bottom: 0, left: 0, right: 0 } } } });
+    sdk.actions.ready.mockImplementation(() => new Promise<void>(() => {}));
+    let answer: (v: boolean) => void = () => {};
+    sdk.isInMiniApp.mockImplementation(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const doc = fakeDoc();
+    const started = startMiniApp(sdk, doc, true);
+    expect(sdk.actions.ready).toHaveBeenCalledOnce();
+    answer(true);
+    const stop = await started;
+    expect(stop).toBeTypeOf("function");
+    expect(doc.body.style.paddingTop).toBe("10px");
+    stop?.();
+    expect(doc.listeners.size).toBe(0);
+    expect(doc.body.style.paddingTop).toBe("");
+  });
+
+  it("a ready() that throws synchronously does not break the start", async () => {
+    const sdk = mockSdk();
+    sdk.actions.ready.mockImplementation(() => {
+      throw new Error("no host");
+    });
+    expect(await startMiniApp(sdk, fakeDoc(), true)).toBeTypeOf("function");
   });
 
   it("never logs (sdk.context is untrusted and stays out of logs)", async () => {
@@ -184,7 +222,7 @@ describe("startMiniApp", () => {
     const sdk = mockSdk({ context: { user: { fid: 1, username: "alice" }, client: { safeAreaInsets: { top: 1, bottom: 1, left: 1, right: 1 } } } });
     sdk.actions.ready.mockImplementation(() => Promise.reject(new Error("ready failed")));
     const doc = fakeDoc();
-    const stop = await startMiniApp(sdk, doc);
+    const stop = await startMiniApp(sdk, doc, true);
     doc.dispatch(click("https://example.com"));
     stop?.();
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();

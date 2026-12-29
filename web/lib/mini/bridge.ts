@@ -9,7 +9,7 @@ import { MINI_BASE } from "@/lib/site";
 
 /** The part of the Farcaster mini app SDK used here. Its `sdk` object satisfies it (typechecked in MiniAppSdk.tsx). */
 export type MiniSdk = {
-  isInMiniApp: () => Promise<boolean>;
+  isInMiniApp: (timeoutMs?: number) => Promise<boolean>;
   context: Promise<{ client?: { safeAreaInsets?: SafeAreaInsets } } | undefined>;
   actions: {
     ready: () => Promise<void>;
@@ -105,20 +105,40 @@ type DocLike = {
 // One ready() per SDK instance, also when React runs the effect twice (dev Strict Mode) or the layout remounts.
 const readySent = new WeakSet<MiniSdk>();
 
+/** How long detection waits for the client's context. The SDK's default (1 s) is too short for a cold mobile webview. */
+export const DETECT_TIMEOUT_MS = 5000;
+
 async function detect(sdk: MiniSdk): Promise<boolean> {
   try {
-    return await sdk.isInMiniApp();
+    return await sdk.isInMiniApp(DETECT_TIMEOUT_MS);
   } catch {
     return false;
   }
 }
 
+/** Fires ready() once per SDK instance, without waiting: a host that never answers must not hold anything up. */
+function sendReady(sdk: MiniSdk): void {
+  if (readySent.has(sdk)) return;
+  readySent.add(sdk);
+  try {
+    void sdk.actions.ready().catch(() => {});
+  } catch {
+    // Ignored: the page works without it.
+  }
+}
+
 /**
- * Outside a Farcaster client (or when detection fails) does nothing and returns null: links stay plain. Inside one,
- * routes link clicks through the SDK, pads the body by the client's safe-area insets, calls ready() once (the page's
- * content is already rendered: the slim pages are server-rendered), and returns a cleanup.
+ * `framed`: the page is not definitely outside a client (it runs in an iframe or a React Native webview). A plain
+ * top-level browser page (`framed` false) changes nothing and returns null: links stay plain.
+ *
+ * A framed page calls ready() once right away (the slim pages are server-rendered, so their content already shows),
+ * whether or not detection confirms the client: the splash screen must clear even if the client's context is slow, and
+ * ready() is harmless elsewhere. Only after detection confirms the client does it route link clicks through the SDK
+ * and pad the body by the client's safe-area insets; it then returns a cleanup. Unconfirmed: null.
  */
-export async function startMiniApp(sdk: MiniSdk, doc: DocLike): Promise<(() => void) | null> {
+export async function startMiniApp(sdk: MiniSdk, doc: DocLike, framed: boolean): Promise<(() => void) | null> {
+  if (!framed) return null;
+  sendReady(sdk);
   if (!(await detect(sdk))) return null;
 
   const origin = doc.location.origin;
@@ -140,11 +160,6 @@ export async function startMiniApp(sdk: MiniSdk, doc: DocLike): Promise<(() => v
     style.paddingBottom = `${padding.bottom}px`;
     style.paddingLeft = `${padding.left}px`;
     style.paddingRight = `${padding.right}px`;
-  }
-
-  if (!readySent.has(sdk)) {
-    readySent.add(sdk);
-    await sdk.actions.ready().catch(() => {});
   }
 
   return () => {
