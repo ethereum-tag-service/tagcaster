@@ -1,6 +1,6 @@
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
-import { dropMiniAppEvents, GA_MEASUREMENT_ID, gaConfigScript, isMiniPath, MINI_BASE } from "@/lib/site";
+import { GA_MEASUREMENT_ID, gaConfigScript, isMiniPath, MINI_BASE, vercelBeforeSend } from "@/lib/site";
 
 describe("isMiniPath", () => {
   it("matches /mini and everything under it", () => {
@@ -38,15 +38,45 @@ describe("gaConfigScript", () => {
   });
 });
 
-describe("dropMiniAppEvents", () => {
-  it("passes site events through unchanged", () => {
-    const event = { type: "pageview" as const, url: "https://tagcaster.app/tag/farcaster?cursor=abc" };
-    expect(dropMiniAppEvents(event)).toBe(event);
+describe("vercelBeforeSend", () => {
+  const open = (data: unknown, url = "https://tagcaster.app/mini/tag/farcaster?cursor=abc&fid=977233#top") => ({
+    type: "event" as const,
+    url,
+    payload: { name: "miniapp_open", data },
   });
 
-  it("drops mini app events, and events whose URL does not parse", () => {
-    expect(dropMiniAppEvents({ type: "pageview", url: "https://tagcaster.app/mini/tag/farcaster?cursor=abc" })).toBeNull();
-    expect(dropMiniAppEvents({ type: "pageview", url: "https://tagcaster.app/mini" })).toBeNull();
-    expect(dropMiniAppEvents({ type: "pageview", url: "not a url" })).toBeNull();
+  it("passes site events through unchanged", () => {
+    const pageview = { type: "pageview" as const, url: "https://tagcaster.app/tag/farcaster?cursor=abc" };
+    expect(vercelBeforeSend(pageview)).toBe(pageview);
+    const event = { type: "event" as const, url: "https://tagcaster.app/about", payload: { name: "x", data: { a: 1 } } };
+    expect(vercelBeforeSend(event)).toBe(event);
+  });
+
+  it("drops mini app page views, and events whose URL does not parse", () => {
+    expect(vercelBeforeSend({ type: "pageview", url: "https://tagcaster.app/mini/tag/farcaster?cursor=abc" })).toBeNull();
+    expect(vercelBeforeSend({ type: "pageview", url: "https://tagcaster.app/mini" })).toBeNull();
+    expect(vercelBeforeSend({ type: "pageview", url: "not a url" })).toBeNull();
+    expect(vercelBeforeSend(open({ surface: "web", entry: "web" }, "not a url"))).toBeNull();
+  });
+
+  it("lets miniapp_open through with the query and fragment removed and only the two fields", () => {
+    expect(vercelBeforeSend(open({ entry: "cast_embed", surface: "farcaster" }))).toEqual({
+      type: "event",
+      url: "https://tagcaster.app/mini/tag/farcaster",
+      payload: { name: "miniapp_open", data: { surface: "farcaster", entry: "cast_embed" } },
+    });
+  });
+
+  it("drops any other mini app event, or miniapp_open with other fields or values", () => {
+    for (const event of [
+      open({ surface: "farcaster", entry: "launcher", fid: 977233 }),
+      open({ surface: "farcaster", entry: "launcher", username: "alice" }),
+      open({ surface: "farcaster", entry: "alice" }),
+      open(undefined),
+      { type: "event" as const, url: "https://tagcaster.app/mini", payload: { name: "other", data: { surface: "web", entry: "web" } } },
+      { type: "event" as const, url: "https://tagcaster.app/mini" },
+    ]) {
+      expect(vercelBeforeSend(event)).toBeNull();
+    }
   });
 });

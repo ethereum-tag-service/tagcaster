@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { SITE_TITLE } from "@/lib/site";
+import { analyticsEnabled, SITE_TITLE } from "@/lib/site";
 import { MINI_ROBOTS, pageMetadata } from "@/lib/site-metadata";
 import { MINI_LINKS } from "@/lib/view/link-scheme";
 import { MiniAppSdk } from "./MiniAppSdk";
@@ -33,7 +33,7 @@ export default function MiniLayout({ children }: { children: ReactNode }) {
         </Link>
       </nav>
       {children}
-      <MiniAppSdk />
+      <MiniAppSdk analytics={analyticsEnabled()} />
     </>
   );
 }

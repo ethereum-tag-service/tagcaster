@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import MiniLayout, { metadata as layoutMetadata } from "@/app/mini/layout";
+import { MiniAppSdk } from "@/app/mini/MiniAppSdk";
 import MiniAboutPage, { metadata as aboutMetadata } from "@/app/mini/about/page";
 import { metadata as homeMetadata } from "@/app/mini/page";
 import { generateMetadata as tagMetadata } from "@/app/mini/tag/[name]/page";
@@ -57,13 +58,36 @@ describe("mini app metadata", () => {
 });
 
 describe("about text", () => {
-  it("the mini app's about does not claim analytics; the site's does", () => {
+  it("the mini app's about names its one open event; the site's is unchanged", () => {
     const mini = renderToStaticMarkup(<MiniAboutPage />);
-    expect(mini).not.toContain("Google Analytics");
-    expect(mini).not.toContain("Vercel Web Analytics");
-    expect(mini).toContain("send no page views or events to analytics");
+    expect(mini).toContain("send no page views");
+    expect(mini).toContain("one event: whether it opened in Farcaster or a web browser");
+    expect(mini).toContain("It sends nothing about your Farcaster account.");
+    expect(mini).not.toContain("This site uses Google Analytics");
     const site = renderToStaticMarkup(<SiteAboutPage />);
     expect(site).toContain("This site uses Google Analytics and Vercel Web Analytics");
+  });
+});
+
+describe("mini app layout analytics switch", () => {
+  /** The `analytics` prop the layout gives MiniAppSdk. */
+  function sdkAnalyticsProp(): unknown {
+    const tree = MiniLayout({ children: null }) as { props: { children: { type: unknown; props: Record<string, unknown> }[] } };
+    const sdk = tree.props.children.find((child) => child?.type === MiniAppSdk);
+    return sdk?.props.analytics;
+  }
+
+  it("sends the open event on production only; previews and local runs send nothing", () => {
+    for (const [env, expected] of [
+      ["production", true],
+      ["preview", false],
+      ["development", false],
+      [undefined, false],
+    ] as const) {
+      vi.stubEnv("VERCEL_ENV", env);
+      expect(sdkAnalyticsProp()).toBe(expected);
+    }
+    vi.unstubAllEnvs();
   });
 });
 
