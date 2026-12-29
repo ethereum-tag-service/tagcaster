@@ -45,6 +45,17 @@ function fakeApi(followed: string[]) {
 const button = () => screen.getByRole("button");
 const status = () => screen.getByRole("status");
 
+/**
+ * Waits until the follow list has loaded: the button is enabled with `label`. The label alone is not enough: while
+ * the list loads the disabled button also reads "Follow", and a click on it is (rightly) ignored.
+ */
+async function loaded(label: "Follow" | "Unfollow") {
+  await waitFor(() => {
+    expect(button()).toHaveProperty("disabled", false);
+    expect(button().textContent).toBe(label);
+  });
+}
+
 afterEach(() => {
   cleanup();
   window.history.replaceState(null, "", "/");
@@ -71,7 +82,7 @@ describe("FollowButton (mounted)", () => {
   it("a click flips the label at once, sends POST, and on failure reverts with the API's message", async () => {
     const api = fakeApi([]);
     render(<FollowButton tag={TAG} client={api.client} />);
-    await waitFor(() => expect(button().textContent).toBe("Follow"));
+    await loaded("Follow");
 
     fireEvent.click(button());
     expect(button().textContent).toBe("Unfollow");
@@ -80,7 +91,7 @@ describe("FollowButton (mounted)", () => {
 
     const message = "You can follow up to 100 tags. Unfollow one to follow another.";
     await act(async () => api.writes()[0].respond(409, { error: { code: "limit_reached", message } }));
-    await waitFor(() => expect(button().textContent).toBe("Follow"));
+    await loaded("Follow");
     expect(status().textContent).toBe(message);
     expect(status().getAttribute("aria-live")).toBe("polite");
   });
@@ -88,7 +99,7 @@ describe("FollowButton (mounted)", () => {
   it("a successful unfollow (DELETE) keeps the new state and shows no message", async () => {
     const api = fakeApi(["Base"]);
     render(<FollowButton tag={TAG} client={api.client} />);
-    await waitFor(() => expect(button().textContent).toBe("Unfollow"));
+    await loaded("Unfollow");
 
     fireEvent.click(button());
     expect(button().textContent).toBe("Follow");
@@ -103,7 +114,7 @@ describe("FollowButton (mounted)", () => {
   it("clicks while a request is in flight are ignored", async () => {
     const api = fakeApi([]);
     render(<FollowButton tag={TAG} client={api.client} />);
-    await waitFor(() => expect(button().textContent).toBe("Follow"));
+    await loaded("Follow");
 
     fireEvent.click(button());
     fireEvent.click(button());
