@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  blankReferrer,
   farcasterOpen,
-  gaOpenHitUrl,
   isMiniAppOpen,
   MINIAPP_ENTRIES,
   MINIAPP_OPEN_EVENT,
@@ -12,15 +12,14 @@ import {
   withoutQuery,
 } from "@/lib/mini/analytics";
 
-const GA = { measurementId: "G-TEST", pageLocation: "https://tagcaster.app/mini" };
-
 // Values that must never reach analytics, planted in every context shape below.
 const FID = 977233;
 const USERNAME = "alice-secret-name";
 const CAST_HASH = "0x6a112e2d35e2d2008e25dd29811e8769d1edd9ca";
 const NOTIFICATION_ID = "notif-7f3a";
 const TOKEN = "notif-token-xyz";
-const FORBIDDEN = [String(FID), USERNAME, CAST_HASH, NOTIFICATION_ID, TOKEN, "cursor=", "?q=", "Alice Secret", "warpcast.com", "secret-channel"];
+const REFERRER = `https://farcaster.xyz/${USERNAME}/0xabc?fid=${FID}`;
+const FORBIDDEN = [String(FID), USERNAME, CAST_HASH, NOTIFICATION_ID, TOKEN, "cursor=", "Alice Secret", "warpcast.com", "secret-channel"];
 
 const cast = { author: { fid: FID, username: USERNAME, displayName: "Alice Secret" }, hash: CAST_HASH, text: "#farcaster hi", embeds: [] };
 const LOCATIONS: unknown[] = [
@@ -41,13 +40,23 @@ const LOCATIONS: unknown[] = [
   undefined,
 ];
 
-/** Every string the event leaves the page as: the GA hit URL and the Vercel track arguments. */
-function sentStrings(open: MiniAppOpen): string[] {
+/** A document stand-in whose referrer comes from a prototype getter, like the real Document. */
+function fakeDoc(pathname = "/mini/tag/farcaster") {
+  const proto = { get referrer() {
+    return REFERRER;
+  } };
+  const doc = Object.create(proto) as { referrer: string; location: { pathname: string } };
+  doc.location = { pathname };
+  return { doc, proto };
+}
+
+/** What track() receives for one open, plus the referrer the Vercel script would read at that moment. */
+function sent(open: MiniAppOpen): string[] {
   resetMiniAppOpenForTests();
-  const beacon = vi.fn<(url: string) => void>();
-  const track = vi.fn<(name: string, data: MiniAppOpen) => void>();
-  sendMiniAppOpen(open, { beacon, track, blankReferrer: () => {} }, GA);
-  return [...beacon.mock.calls.map(([url]) => decodeURIComponent(url)), ...track.mock.calls.map((args) => JSON.stringify(args))];
+  const { doc } = fakeDoc();
+  const out: string[] = [];
+  sendMiniAppOpen(open, (name, data) => out.push(JSON.stringify([name, data]), doc.referrer), doc);
+  return out;
 }
 
 beforeEach(() => resetMiniAppOpenForTests());
@@ -62,7 +71,9 @@ describe("farcasterOpen", () => {
       const open = farcasterOpen(location);
       expect(Object.keys(open).sort()).toEqual(["entry", "surface"]);
       expect(isMiniAppOpen(open)).toBe(true);
-      for (const s of sentStrings(open)) for (const bad of FORBIDDEN) expect(s).not.toContain(bad);
+      const out = sent(open);
+      expect(out).toHaveLength(2);
+      for (const s of out) for (const bad of FORBIDDEN) expect(s).not.toContain(bad);
     }
     expect(farcasterOpen({ type: "__proto__" }).entry).toBe("other");
     expect(farcasterOpen(undefined).entry).toBe("other");
@@ -103,61 +114,66 @@ describe("withoutQuery", () => {
   });
 });
 
-describe("gaOpenHitUrl", () => {
-  it("lists only fixed parameters, the event name and the two fields", () => {
-    const url = new URL(gaOpenHitUrl({ surface: "farcaster", entry: "cast_embed" }, { ...GA, clientId: "123.456", now: 1_700_000_000_000 }));
-    expect(url.origin + url.pathname).toBe("https://www.google-analytics.com/g/collect");
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      v: "2",
-      tid: "G-TEST",
-      cid: "123.456",
-      sid: "1700000000",
-      sct: "1",
-      seg: "0",
-      _s: "1",
-      _ss: "1",
-      _fv: "1",
-      _nsi: "1",
-      en: MINIAPP_OPEN_EVENT,
-      "ep.surface": "farcaster",
-      "ep.entry": "cast_embed",
-      dl: "https://tagcaster.app/mini",
-    });
+describe("blankReferrer", () => {
+  it("blanks the referrer on a mini app document only, leaving the prototype alone", () => {
+    const { doc, proto } = fakeDoc("/mini/about");
+    const other = Object.create(proto) as { referrer: string };
+    expect(blankReferrer(doc)).toBe(true);
+    expect(doc.referrer).toBe("");
+    expect(other.referrer).toBe(REFERRER);
+    expect(proto.referrer).toBe(REFERRER);
+  });
+
+  it("does nothing off the mini app paths", () => {
+    for (const pathname of ["/", "/about", "/tag/mini", "/minis"]) {
+      const { doc } = fakeDoc(pathname);
+      expect(blankReferrer(doc)).toBe(false);
+      expect(doc.referrer).toBe(REFERRER);
+    }
+  });
+
+  it("works on a real-shaped Document: an own property shadows Document.prototype's getter", () => {
+    class Doc {
+      location = { pathname: "/mini" };
+      get referrer() {
+        return REFERRER;
+      }
+    }
+    const doc = new Doc();
+    blankReferrer(doc);
+    expect(doc.referrer).toBe("");
+    expect(new Doc().referrer).toBe(REFERRER);
   });
 });
 
 describe("sendMiniAppOpen", () => {
-  it("sends one GA hit and one Vercel event, blanking the referrer before track, once per page load", () => {
-    const order: string[] = [];
-    const senders = {
-      beacon: vi.fn(() => void order.push("beacon")),
-      track: vi.fn(() => void order.push("track")),
-      blankReferrer: vi.fn(() => void order.push("blank")),
-    };
-    expect(sendMiniAppOpen({ surface: "farcaster", entry: "launcher" }, senders, GA)).toBe(true);
-    expect(sendMiniAppOpen(WEB_OPEN, senders, GA)).toBe(false);
-    expect(order).toEqual(["beacon", "blank", "track"]);
-    expect(senders.track).toHaveBeenCalledWith(MINIAPP_OPEN_EVENT, { surface: "farcaster", entry: "launcher" });
+  it("tracks once per page load, with the referrer already blank", () => {
+    const { doc } = fakeDoc();
+    const seen: string[] = [];
+    const track = vi.fn(() => void seen.push(doc.referrer));
+    expect(sendMiniAppOpen({ surface: "farcaster", entry: "launcher" }, track, doc)).toBe(true);
+    expect(sendMiniAppOpen(WEB_OPEN, track, doc)).toBe(false);
+    expect(track.mock.calls).toEqual([[MINIAPP_OPEN_EVENT, { surface: "farcaster", entry: "launcher" }]]);
+    expect(seen).toEqual([""]);
   });
 
   it("refuses an object with any field beyond surface and entry", () => {
     const track = vi.fn();
-    const beacon = vi.fn();
     const sneaky = { surface: "farcaster", entry: "launcher", fid: FID } as unknown as MiniAppOpen;
-    expect(sendMiniAppOpen(sneaky, { beacon, track, blankReferrer: () => {} }, GA)).toBe(false);
+    expect(sendMiniAppOpen(sneaky, track, fakeDoc().doc)).toBe(false);
     expect(track).not.toHaveBeenCalled();
-    expect(beacon).not.toHaveBeenCalled();
   });
 
-  it("ignores failing senders", () => {
-    const senders = {
-      beacon: () => {
-        throw new Error("no beacon");
-      },
-      track: vi.fn(),
-      blankReferrer: () => {},
-    };
-    expect(sendMiniAppOpen(WEB_OPEN, senders, GA)).toBe(true);
-    expect(senders.track).toHaveBeenCalledOnce();
+  it("sends nothing off a mini app path (the referrer could not be blanked)", () => {
+    const track = vi.fn();
+    expect(sendMiniAppOpen(WEB_OPEN, track, fakeDoc("/about").doc)).toBe(false);
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it("ignores a failing track", () => {
+    const track = vi.fn(() => {
+      throw new Error("va down");
+    });
+    expect(sendMiniAppOpen(WEB_OPEN, track, fakeDoc().doc)).toBe(true);
   });
 });

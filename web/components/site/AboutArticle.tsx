@@ -53,9 +53,9 @@ export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
       <h2>Analytics</h2>
       {miniApp ? (
         <p>
-          The mini app&apos;s pages send no page views. Each time the mini app opens, it sends Google Analytics and
-          Vercel Web Analytics one event: whether it opened in Farcaster or a web browser, and from where in Farcaster
-          (for example a cast or a notification). It sends nothing about your Farcaster account.
+          The mini app&apos;s pages send no page views. Each time the mini app opens, it sends Vercel Web Analytics
+          one event: whether it opened in Farcaster or a web browser, and from where in Farcaster (for example a cast
+          or a notification). It sends nothing about your Farcaster account.
         </p>
       ) : (
         <p>

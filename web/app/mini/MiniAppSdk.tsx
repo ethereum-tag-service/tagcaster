@@ -4,7 +4,6 @@ import { track } from "@vercel/analytics";
 import { useEffect } from "react";
 import { type MiniAppEntryType, type MiniAppOpen, sendMiniAppOpen } from "@/lib/mini/analytics";
 import { startMiniApp } from "@/lib/mini/bridge";
-import { GA_MEASUREMENT_ID, MINI_BASE } from "@/lib/site";
 
 // MINIAPP_ENTRIES must list exactly the installed SDK's location types: typecheck fails when they drift apart.
 type SdkLocationType = NonNullable<Awaited<(typeof import("@farcaster/miniapp-sdk"))["sdk"]["context"]>["location"]>["type"];
@@ -21,20 +20,9 @@ function isFramed(): boolean {
   }
 }
 
-/** Sends the open event (lib/mini/analytics.ts) to GA and Vercel. */
+/** Sends the open event (lib/mini/analytics.ts) to Vercel Web Analytics. */
 function sendOpen(open: MiniAppOpen): void {
-  sendMiniAppOpen(
-    open,
-    {
-      beacon: (url) => {
-        navigator.sendBeacon(url);
-      },
-      track: (name, data) => track(name, data),
-      blankReferrer: () => Object.defineProperty(document, "referrer", { configurable: true, get: () => "" }),
-    },
-    // The mini app's base URL on this origin, the same for every page: no path detail, no query.
-    { measurementId: GA_MEASUREMENT_ID, pageLocation: `${location.origin}${MINI_BASE}` },
-  );
+  sendMiniAppOpen(open, (name, data) => track(name, data), document);
 }
 
 /**

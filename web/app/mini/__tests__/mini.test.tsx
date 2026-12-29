@@ -61,9 +61,9 @@ describe("about text", () => {
   it("the mini app's about names its one open event; the site's is unchanged", () => {
     const mini = renderToStaticMarkup(<MiniAboutPage />);
     expect(mini).toContain("send no page views");
-    expect(mini).toContain("one event: whether it opened in Farcaster or a web browser");
+    expect(mini).toContain("it sends Vercel Web Analytics one event: whether it opened in Farcaster or a web browser");
     expect(mini).toContain("It sends nothing about your Farcaster account.");
-    expect(mini).not.toContain("This site uses Google Analytics");
+    expect(mini).not.toContain("Google Analytics");
     const site = renderToStaticMarkup(<SiteAboutPage />);
     expect(site).toContain("This site uses Google Analytics and Vercel Web Analytics");
   });

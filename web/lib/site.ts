@@ -38,7 +38,7 @@ export function isMiniPath(pathname: string): boolean {
 /**
  * The inline GA4 snippet. gtag.js loads on every page (Search Console verifies the site by finding it in the
  * <head>), but gtag is configured only off the mini app paths: mini app pages send GA no page view and no
- * enhanced-measurement event. Their one event is a separate hit (gaOpenHitUrl in lib/mini/analytics.ts).
+ * enhanced-measurement event. GA receives nothing from them.
  */
 export function gaConfigScript(measurementId: string = GA_MEASUREMENT_ID): string {
   return `window.dataLayer = window.dataLayer || [];

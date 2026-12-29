@@ -56,8 +56,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 /**
  * GA4, production only (analyticsEnabled). Plain script tags, not next/script or @next/third-parties:
  * Search Console verifies tagcaster.app by finding this snippet in the <head> of the served HTML, and
- * those add it from JavaScript after the page loads. Mini app pages load gtag.js but do not configure it
- * (gaConfigScript); their one event is a separate hit (lib/mini/analytics.ts).
+ * those add it from JavaScript after the page loads. Mini app pages load gtag.js but send nothing
+ * (gaConfigScript).
  */
 function GoogleAnalytics() {
   return (
