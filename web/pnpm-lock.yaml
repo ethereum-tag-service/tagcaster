@@ -11,6 +11,9 @@ importers:
       '@farcaster/miniapp-sdk':
         specifier: ^0.4.0
         version: 0.4.0(typescript@5.9.3)(zod@4.6.7)
+      '@farcaster/quick-auth':
+        specifier: ^0.1.0
+        version: 0.1.0(typescript@5.9.3)
       '@upstash/redis':
         specifier: ^1.41.1
         version: 1.41.1
@@ -192,6 +195,11 @@ packages:
 
   '@farcaster/quick-auth@0.0.6':
     resolution: {integrity: sha512-tiZndhpfDtEhaKlkmS5cVDuS+A/tafqZT3y9I44rC69m3beJok6e8dIH2JhxVy3EvOWTyTBnrmNn6GOOh+qK6A==}
+    peerDependencies:
+      typescript: 5.8.3
+
+  '@farcaster/quick-auth@0.1.0':
+    resolution: {integrity: sha512-ETmn8hBvq5yGXqhKjrg9xa0sx/TybPcCxJvLrLz5eRI02dieNFWrT7YHdIGBEg/CTnb/tI/y6OEKtDVRQcSuTw==}
     peerDependencies:
       typescript: 5.8.3
 
@@ -2445,6 +2453,12 @@ snapshots:
       jose: 5.10.0
       typescript: 5.9.3
       zod: 3.25.76
+
+  '@farcaster/quick-auth@0.1.0(typescript@5.9.3)':
+    dependencies:
+      jose: 5.10.0
+      typescript: 5.9.3
+      zod: 4.6.7
 
   '@humanfs/core@0.19.2':
     dependencies:
