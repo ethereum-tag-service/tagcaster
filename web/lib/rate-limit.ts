@@ -66,9 +66,19 @@ export function fixedWindowLimiter({ name, limit, windowSeconds, counter, now = 
   };
 }
 
-/** INCR + EXPIRE in one Upstash pipeline (one HTTP request). Null when KV_* is unset. */
+/**
+ * INCR + EXPIRE in one Upstash pipeline (one HTTP request). Null when KV_* is
+ * unset, or when the client can't be created (a malformed URL, say): fail
+ * open, logged by error name only.
+ */
 export function upstashWindowCounter(env: Readonly<Record<string, string | undefined>> = process.env): WindowCounter | null {
-  const redis = createUpstashRedis(env);
+  let redis;
+  try {
+    redis = createUpstashRedis(env);
+  } catch (error) {
+    console.error(`[rate-limit] Redis client could not be created; requests are not limited: ${(error as Error | null)?.name ?? "Error"}`);
+    return null;
+  }
   if (!redis) return null;
   return async (key, ttlSeconds) => {
     const [count] = await redis.pipeline().incr(key).expire(key, ttlSeconds).exec<[number, number]>();

@@ -215,6 +215,20 @@ export function createFollowHandlers(deps: FollowApiDeps) {
   };
 }
 
+export type FollowHandlerName = keyof ReturnType<typeof createFollowHandlers>;
+
+/**
+ * What the route files call: builds the default handlers on first use and runs one. Any throw on any path (building
+ * the handlers included) is a 503 with `Cache-Control: private, no-store`, never a framework 500.
+ */
+export async function handleFollowRequest(
+  name: FollowHandlerName,
+  request: Request,
+  handlers: () => ReturnType<typeof createFollowHandlers> = followHandlers,
+): Promise<Response> {
+  return guarded(name, () => handlers()[name](request));
+}
+
 let defaultHandlers: ReturnType<typeof createFollowHandlers> | undefined;
 
 /** The handlers the routes use: Quick Auth, the Neon database, the Upstash limiter. */

@@ -61,6 +61,15 @@ describe("upstashWindowCounter", () => {
     expect(upstashWindowCounter({ KV_REST_API_URL: "https://x.upstash.io" })).toBeNull();
   });
 
+  it("is null (fail open) when the client can't be created, logging the error name only", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(upstashWindowCounter({ KV_REST_API_URL: "not-a-url-88r9", KV_REST_API_TOKEN: "secret-token-88r9" })).toBeNull();
+    const output = error.mock.calls.flat().join("\n");
+    expect(output).toBe("[rate-limit] Redis client could not be created; requests are not limited: UrlError");
+    expect(output).not.toMatch(/not-a-url-88r9|secret-token-88r9/);
+  });
+
   it("sends INCR and EXPIRE in one pipeline request", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify([{ result: 4 }, { result: 1 }]), { status: 200 }),

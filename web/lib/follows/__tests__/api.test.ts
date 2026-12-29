@@ -10,7 +10,9 @@ import type { RateLimiter } from "@/lib/rate-limit";
 
 vi.mock("server-only", () => ({}));
 
-const { createFollowHandlers, MAX_BODY_BYTES, parseTag, tagFromPath } = await import("@/lib/follows/api");
+const { createFollowHandlers, handleFollowRequest, MAX_BODY_BYTES, parseTag, tagFromPath } = await import(
+  "@/lib/follows/api"
+);
 const { MAX_FOLLOWS } = schema;
 
 const migrationsFolder = path.resolve(__dirname, "../../../drizzle");
@@ -347,6 +349,43 @@ describe("authentication, rate limit and failures", () => {
     const output = logged.mock.calls.flat().join("\n");
     expect(output).toContain("[follows] follow failed: Error");
     expect(output).not.toMatch(/fid-42|secret-tag|DATABASE_URL/);
+  });
+});
+
+describe("handleFollowRequest (what the routes call)", () => {
+  it("a throw while building the handlers is a 503 with no-store, not a framework 500", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const broken = () => {
+      throw new Error("boom");
+    };
+    for (const name of ["list", "follow", "unfollow"] as const) {
+      const res = await handleFollowRequest(name, new Request(BASE, { headers: auth(42) }), broken);
+      expect(res.status, name).toBe(503);
+      expectPrivate(res);
+      expect(await bodyOf(res)).toMatchObject({ error: { code: "unavailable" } });
+    }
+  });
+
+  it("the routes fail open on a malformed KV_REST_API_URL: no limit, and every response is still no-store", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubEnv("KV_REST_API_URL", "not-a-url");
+    vi.stubEnv("KV_REST_API_TOKEN", "t");
+    try {
+      const collection = await import("@/app/api/follows/route");
+      const item = await import("@/app/api/follows/[tag]/route");
+      // No sign-in: the default handlers are built (limiter included) and refuse at auth.
+      for (const res of [
+        await collection.GET(new Request(BASE)),
+        await collection.POST(new Request(BASE, { method: "POST", body: "{}" })),
+        await item.DELETE(new Request(`${BASE}/base`, { method: "DELETE" })),
+      ]) {
+        expect(res.status).toBe(401);
+        expectPrivate(res);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 

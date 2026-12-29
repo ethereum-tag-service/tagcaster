@@ -21,7 +21,7 @@ const url = process.env.TEST_POSTGRES_URL;
 const isLocal = (u: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(u).hostname);
 if (url && !isLocal(url)) throw new Error("TEST_POSTGRES_URL must point at a local throwaway database");
 
-const { addFollow, listFollows } = await import("@/lib/db/follows");
+const { addFollow, deletePersonData, listFollows, removeFollow } = await import("@/lib/db/follows");
 const { MAX_FOLLOWS } = schema;
 const migrationsFolder = path.resolve(__dirname, "../../../drizzle");
 
@@ -110,6 +110,37 @@ describe.skipIf(!url)("follow limit on Postgres (TEST_POSTGRES_URL)", () => {
     expect(results.filter((r) => r.status === "limit")).toHaveLength(10);
     expect(await listFollows(db, 42)).toHaveLength(MAX_FOLLOWS);
     expect(await countOf(42)).toBe(MAX_FOLLOWS);
+  });
+
+  it("deletePersonData racing a follow of a new tag: the surviving follow stays counted", async () => {
+    await followMany(42, 3);
+    const clientA = await pool.connect();
+    try {
+      // A: a follow of a new tag, held open (it holds the counter row lock).
+      await clientA.query("BEGIN");
+      expect((await addFollow(drizzle({ client: clientA, schema }), 42, "late", "late")).status).toBe("added");
+
+      // The delete's snapshot doesn't see "late"; its counter update waits on A.
+      let settled = false;
+      const deletion = deletePersonData(db, 42).finally(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(settled).toBe(false);
+      await clientA.query("COMMIT");
+      expect(await deletion).toEqual({ follows: 3, events: 1 });
+    } finally {
+      clientA.release();
+    }
+
+    // "late" survived, and it is still counted.
+    expect((await listFollows(db, 42)).map((f) => f.machineName)).toEqual(["late"]);
+    expect(await countOf(42)).toBe(1);
+    // Later writes keep them in step: unfollow works, the count reaches 0, not -1.
+    expect(await removeFollow(db, 42, "late")).toBe(true);
+    expect(await countOf(42)).toBe(0);
+    await followMany(42, MAX_FOLLOWS);
+    expect((await addFollow(db, 42, "one-too-many", "x")).status).toBe("limit");
   });
 
   it("two concurrent follows of the same tag: one row, counted once, one first_follow event", async () => {

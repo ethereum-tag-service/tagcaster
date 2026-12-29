@@ -231,6 +231,21 @@ describe("deletePersonData", () => {
     expect(await countOf(7)).toBe(1);
   });
 
+  it("keeps the count consistent when the person follows again after a delete", async () => {
+    await addFollow(db, 42, "art", "Art");
+    await addFollow(db, 42, "music", "Music");
+    await deletePersonData(db, 42);
+    expect(await countOf(42)).toBeNull();
+    expect((await addFollow(db, 42, "film", "Film")).status).toBe("added");
+    expect(await listFollows(db, 42)).toHaveLength(1);
+    expect(await countOf(42)).toBe(1);
+    expect(await removeFollow(db, 42, "film")).toBe(true);
+    expect(await countOf(42)).toBe(0);
+    // A person with a counter at 0 and no follows: deleted cleanly.
+    expect(await deletePersonData(db, 42)).toEqual({ follows: 0, events: 1 });
+    expect(await countOf(42)).toBeNull();
+  });
+
   it("is a no-op for an unknown person", async () => {
     expect(await deletePersonData(db, 99)).toEqual({ follows: 0, events: 0 });
   });

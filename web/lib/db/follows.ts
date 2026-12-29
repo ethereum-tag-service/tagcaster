@@ -4,8 +4,9 @@ import { asc, eq, sql } from "drizzle-orm";
 import { EVENT_FIRST_FOLLOW, MAX_FOLLOWS, events, followCounts, follows } from "@/db/schema";
 import type { Db } from "./index";
 
-// Follow storage. Each function is one SQL statement, so it is atomic on any
-// driver, Neon's HTTP driver included (no interactive transactions there).
+// Follow storage. Each write is one SQL statement, so it is atomic on any
+// driver, Neon's HTTP driver included (no interactive transactions there);
+// deletePersonData adds a second, cleanup-only statement (see there).
 // Callers pass the database: getDb() in the app, PGlite in tests.
 //
 // follow_counts holds each person's number of follows. Only addFollow and
@@ -161,7 +162,17 @@ export async function listFollows(db: Db, fid: number): Promise<FollowRow[]> {
     .orderBy(asc(follows.createdAt), asc(follows.machineName));
 }
 
-/** Delete everything stored for a person: follows and events. */
+/**
+ * Delete everything stored for a person: follows, events and their count.
+ *
+ * The count is decremented by the follows this statement deleted, not deleted
+ * outright: a follow added concurrently is not in this statement's snapshot,
+ * so it survives, while an UPDATE or DELETE of the counter row acts on the row's
+ * latest committed version (READ COMMITTED), which already counts it. Deleting
+ * the counter would leave that follow uncounted. A second statement then
+ * removes the counter row if it is at 0; its WHERE is rechecked on the latest
+ * version, so a concurrent increment keeps the row.
+ */
 export async function deletePersonData(db: Db, fid: number): Promise<DeletePersonDataResult> {
   assertFid(fid);
   const result = await db.execute(sql`
@@ -169,14 +180,17 @@ export async function deletePersonData(db: Db, fid: number): Promise<DeletePerso
       DELETE FROM ${follows} WHERE fid = ${fid} RETURNING 1
     ), deleted_events AS (
       DELETE FROM ${events} WHERE fid = ${fid} RETURNING 1
-    ), deleted_count AS (
-      DELETE FROM ${followCounts} WHERE fid = ${fid} RETURNING 1
+    ), uncounted AS (
+      UPDATE ${followCounts} SET count = ${followCounts}.count - (SELECT count(*) FROM deleted_follows)::int
+      WHERE ${followCounts}.fid = ${fid}
+      RETURNING count
     )
     SELECT
       (SELECT count(*) FROM deleted_follows)::int AS follows,
       (SELECT count(*) FROM deleted_events)::int AS events,
-      (SELECT count(*) FROM deleted_count)::int AS counts
+      (SELECT count(*) FROM uncounted)::int AS uncounted
   `);
+  await db.execute(sql`DELETE FROM ${followCounts} WHERE fid = ${fid} AND count = 0`);
   const [row] = rowsOf<{ follows: number; events: number }>(result);
   return { follows: row.follows, events: row.events };
 }
