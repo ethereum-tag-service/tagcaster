@@ -8,6 +8,13 @@
       "when": 1798579558856,
       "tag": "0000_follows_events",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798581798778,
+      "tag": "0001_follow_counts",
+      "breakpoints": true
     }
   ]
 }

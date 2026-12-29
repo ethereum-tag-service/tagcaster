@@ -1,5 +1,16 @@
 import { sql } from "drizzle-orm";
-import { bigint, bigserial, index, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  bigserial,
+  check,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
 
 // The website's own Postgres (Neon). Not the processor's database: that one
 // lives on Fly with its own schema in ../drizzle/migrations.
@@ -20,6 +31,25 @@ export const follows = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ name: "follows_pkey", columns: [t.fid, t.machineName] })],
+);
+
+/** The most tags one person can follow. Also in the follow_counts CHECK constraint (changing it needs a migration). */
+export const MAX_FOLLOWS = 100;
+
+/**
+ * How many tags each person follows: the same number as their `follows` rows,
+ * kept in step by addFollow and removeFollow in the same statement as the row
+ * change. The CHECK constraint is what enforces MAX_FOLLOWS under concurrent
+ * follows: the increment runs on the row's latest committed version under a
+ * row lock, so a follow past the limit fails as a whole.
+ */
+export const followCounts = pgTable(
+  "follow_counts",
+  {
+    fid: bigint("fid", { mode: "number" }).primaryKey(),
+    count: integer("count").notNull(),
+  },
+  (t) => [check("follow_counts_count_range", sql`${t.count} >= 0 AND ${t.count} <= ${sql.raw(String(MAX_FOLLOWS))}`)],
 );
 
 /** Event types written to `events`. */
@@ -48,3 +78,4 @@ export const events = pgTable(
 
 export type Follow = typeof follows.$inferSelect;
 export type Event = typeof events.$inferSelect;
+export type FollowCount = typeof followCounts.$inferSelect;

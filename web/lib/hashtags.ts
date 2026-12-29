@@ -60,16 +60,42 @@ function stripTrailingPunctuation(tag: string): string {
   return tag.replace(/[^\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u, "");
 }
 
-function isValidHashtag(tag: string): boolean {
-  const byteLength = new TextEncoder().encode(tag).length;
-  if (byteLength < TAG_MIN_LENGTH || byteLength > TAG_MAX_LENGTH) return false;
-  if (!tag.startsWith("#")) return false;
+/** Why a string is not a valid hashtag. */
+export type HashtagProblem = "missing_hash" | "empty" | "too_long" | "extra_hash" | "characters" | "joiner" | "no_letter";
+
+/** A short sentence per problem, for people. */
+export const HASHTAG_PROBLEM_MESSAGES: Record<HashtagProblem, string> = {
+  missing_hash: "A tag starts with #.",
+  empty: "Enter a tag after the #.",
+  too_long: `A tag can be at most ${TAG_MAX_LENGTH} bytes, including the #.`,
+  extra_hash: "A tag has one #, at the start.",
+  characters: "A tag can contain only letters, numbers, emoji, _ and -.",
+  joiner: "A zero-width joiner must sit between two non-ASCII characters.",
+  no_letter: "A tag can't be only numbers, _ and -.",
+};
+
+/**
+ * The strict hashtag check: null when `tag` (with its leading `#`) is a hashtag
+ * the processor would write, else the first rule it breaks. Nothing is stripped
+ * or cut; the byte limit counts the `#`.
+ */
+export function hashtagProblem(tag: string): HashtagProblem | null {
+  if (!tag.startsWith("#")) return "missing_hash";
   const content = tag.slice(1);
-  if (content.length === 0 || content.includes("#")) return false;
-  if (!/^[\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u.test(content)) return false;
-  if (!joinersAreBetweenNonAscii(content)) return false;
-  if (/^[\d_-]+$/.test(content)) return false;
-  return true;
+  if (content.length === 0) return "empty";
+  const byteLength = new TextEncoder().encode(tag).length;
+  if (byteLength < TAG_MIN_LENGTH) return "empty";
+  if (byteLength > TAG_MAX_LENGTH) return "too_long";
+  if (content.includes("#")) return "extra_hash";
+  if (!/^[\p{L}\p{N}\p{Emoji}\p{Emoji_Component}_-]+$/u.test(content)) return "characters";
+  if (!joinersAreBetweenNonAscii(content)) return "joiner";
+  if (/^[\d_-]+$/.test(content)) return "no_letter";
+  return null;
+}
+
+/** True when `tag` (with its leading `#`) passes the strict hashtag check. */
+export function isValidHashtag(tag: string): boolean {
+  return hashtagProblem(tag) === null;
 }
 
 const isJoiner = (cp: number) => cp === 0x200c || cp === 0x200d;
@@ -85,7 +111,11 @@ function joinersAreBetweenNonAscii(content: string): boolean {
   return cps.every((cp, i) => !isJoiner(cp) || (joinable(cps[i - 1]) && joinable(cps[i + 1])));
 }
 
-/** Normalizes a machine name for comparison. */
+/**
+ * Normalizes a machine name for comparison in cast text. It lowercases every
+ * letter, while ETS lowercases ASCII only: do not use it for a key that must
+ * match ETS (follows use normalizeMachineName from lib/subgraph).
+ */
 export function normalizeMachineName(name: string): string {
   return name.replace(/^#/, "").toLowerCase();
 }
