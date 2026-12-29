@@ -114,6 +114,10 @@ Key environment variables (full list: `.env.example`):
 
 `SUBGRAPH_URL` is key-free. `SUBGRAPH_API_KEY` is required for, and sent only to, `https://gateway.thegraph.com` (as `Authorization: Bearer`); it is ignored for Studio or any other URL. Redirects are refused. See the README `web/` section and `web/.env.example`.
 
+### Viewer release
+
+Merging to `main` does not put tagcaster.app live. Vercel (project `tagcaster-web`) builds a production deployment that stays unpromoted; a release promotes one deployment by SHA, with owner approval for each promotion. Steps, smoke checks and rollback: [docs/RUNBOOK.md](./docs/RUNBOOK.md#release-the-viewer-tagcasterapp). `dev.tagcaster.app` (branch `dev`) is not a release target.
+
 ### Database Config
 
 | Env Var | Default | Purpose |
