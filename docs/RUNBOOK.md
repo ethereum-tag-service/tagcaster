@@ -108,6 +108,8 @@ vercel api '/v6/deployments?projectId=tagcaster-web&target=production&limit=5&sl
 
 Use `--raw`: without it the CLI prints a banner line before the JSON. Pick the row whose `meta.githubCommitSha` is the SHA to release and whose state is `READY`. Note its id (`dpl_…`) and URL. Note the deployment that is live now too, for a rollback.
 
+If the SHA adds files under `web/drizzle/` since the live deployment, migrate the production database now, before the smoke: every production deployment, promoted or not, uses that database ([Website database migrations](#website-database-migrations)).
+
 ### 2. Smoke the deployment
 
 Open the deployment's own URL. Vercel Authentication is off for `tagcaster-web` (since 2026-12-29, so that `dev.tagcaster.app` is public), so every deployment URL opens without a login. Check:
@@ -134,7 +136,26 @@ Add a bd comment on the release bead with the promoted SHA and deployment id, an
 
 ### Roll back
 
-Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way.
+Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way. Migrations are additive, so the previous deployment runs on the migrated schema; nothing is migrated down.
+
+### Website database migrations
+
+The viewer has its own Postgres: Neon (Vercel Marketplace, connected to `tagcaster-web` with env prefix `DATABASE`). It is not the processor's database. The app reads `DATABASE_URL` (pooled); migrations use `DATABASE_URL_UNPOOLED` (direct) only. Schema: `web/db/schema.ts`; migrations: `web/drizzle/`.
+
+- Schema change: edit `web/db/schema.ts`, then `cd web && corepack pnpm db:generate`, and commit the new `web/drizzle/` files. Additive changes only (new tables, columns, indexes; a new column is nullable or has a default). `web/lib/db/__tests__/migrations.test.ts` fails on DROP, RENAME, TRUNCATE, a column type change or SET NOT NULL.
+- Both URLs are sensitive on Vercel, so `vercel env pull` does not return them. Copy the direct (unpooled) connection string of the target Neon branch from the Neon console (Vercel → Storage → the database → Open in Neon → Connect, pooling off). Paste it at the hidden prompt, so it is not echoed or kept in shell history:
+
+```bash
+cd web
+read -rs DATABASE_URL_UNPOOLED && export DATABASE_URL_UNPOOLED
+corepack pnpm db:migrate
+unset DATABASE_URL_UNPOOLED
+```
+
+The script prints the database name and a sha256 fingerprint of the host, never the URL; check that it is the branch you meant. It applies pending migrations in a transaction and is safe to rerun (`Schema is up to date`).
+
+- **Production** (the Neon project's production branch): the release owner runs it before smoking a deployment whose SHA adds migrations (step 1 above).
+- **Previews**: the Neon integration gives each preview deployment its own Neon branch, a copy of production at the time it is created. A preview whose branch adds migrations needs them applied to that branch: run the same command with the preview branch's direct URL. Until then the preview's follow features fail; the rest of the site does not use the database.
 
 ## Test the mini app on dev.tagcaster.app
 
