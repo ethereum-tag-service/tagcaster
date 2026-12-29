@@ -11,6 +11,10 @@ import {
   tagMiniAppEmbed,
   type MiniAppEmbed,
 } from "@/lib/miniapp-embed";
+import {
+  SPLASH_BACKGROUND_COLOR as MANIFEST_SPLASH_BACKGROUND_COLOR,
+  SPLASH_IMAGE_PATH as MANIFEST_SPLASH_IMAGE_PATH,
+} from "@/lib/farcaster-manifest";
 import { SITE_URL, tagImagePath, tagMiniAppImagePath } from "@/lib/site-metadata";
 
 const tagProps = (name: string) => ({ params: Promise.resolve({ name }), searchParams: Promise.resolve({}) });
@@ -85,6 +89,13 @@ describe("tagMiniAppEmbed", () => {
     expect(embed.button.action.url).toBe(`${SITE_URL}/mini/tag/bitcoin`);
     expect(embed.imageUrl).toBe(`${SITE_URL}/tag/bitcoin/og/miniapp`);
     expect(embed.button.title).toBe("Open #bitcoin");
+  });
+
+  it("uses the manifest's splash: /splash.png on the site ground", () => {
+    expect(embed.button.action.splashImageUrl).toBe(`${SITE_URL}/splash.png`);
+    expect(embed.button.action.splashBackgroundColor).toBe("#f7f6f3");
+    expect(embed.button.action.splashImageUrl).toBe(new URL(MANIFEST_SPLASH_IMAGE_PATH, SITE_URL).toString());
+    expect(embed.button.action.splashBackgroundColor).toBe(MANIFEST_SPLASH_BACKGROUND_COLOR);
   });
 
   it("encodes a non-Latin tag in its URLs", () => {

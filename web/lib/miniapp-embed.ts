@@ -9,6 +9,7 @@
  */
 
 import type { Metadata } from "next";
+import { SPLASH_BACKGROUND_COLOR, SPLASH_IMAGE_PATH } from "./farcaster-manifest";
 import { SITE_TITLE } from "./site";
 import { SITE_URL, tagMiniAppImagePath } from "./site-metadata";
 import { miniTagHref } from "./view/link-scheme";
@@ -33,11 +34,10 @@ export type MiniAppEmbed = {
 export const BUTTON_TITLE_MAX = 32;
 
 /**
- * Splash screen while the mini app loads: the app's icon on the site's ground colour (`--tc-ground` in
- * `app/globals.css`). The icon is `app/apple-icon.png`, 180x180; the spec asks for 200x200 (manifest work, bead 1.4).
+ * Splash screen while the mini app loads: the manifest's own (`lib/farcaster-manifest.ts`), `/splash.png` (200x200)
+ * on the site's ground colour, so a launch from a cast and a launch from the app look the same.
  */
-export const SPLASH_IMAGE_PATH = "/apple-icon.png";
-export const SPLASH_BACKGROUND_COLOR = "#f7f6f3";
+export { SPLASH_BACKGROUND_COLOR, SPLASH_IMAGE_PATH };
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
