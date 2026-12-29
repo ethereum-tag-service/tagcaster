@@ -25,6 +25,7 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@farcaster/miniapp-core": "^0.7.0",
     "@types/node": "^22.18.0",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
