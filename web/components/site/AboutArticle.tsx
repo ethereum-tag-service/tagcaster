@@ -14,8 +14,11 @@ function channelAddress(): string | null {
   return raw && ADDRESS_RE.test(raw) ? raw : null;
 }
 
-/** The about text, shared by the site's /about and the mini app's /mini/about. */
-export function AboutArticle() {
+/**
+ * The about text, shared by the site's /about and the mini app's /mini/about. `miniApp`: the analytics section says
+ * what the mini app does (its pages send analytics nothing: gaConfigScript, dropMiniAppEvents in lib/site.ts).
+ */
+export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
   const channel = channelAddress();
   const channelLink = channel ? etscanChannelUrl(channel) : null;
   return (
@@ -48,10 +51,14 @@ export function AboutArticle() {
       </p>
 
       <h2>Analytics</h2>
-      <p>
-        This site uses Google Analytics and Vercel Web Analytics to count visits and see which pages are read. Google
-        Analytics sets cookies; Vercel Web Analytics does not.
-      </p>
+      {miniApp ? (
+        <p>The mini app&apos;s pages send no page views or events to analytics.</p>
+      ) : (
+        <p>
+          This site uses Google Analytics and Vercel Web Analytics to count visits and see which pages are read. Google
+          Analytics sets cookies; Vercel Web Analytics does not.
+        </p>
+      )}
 
       <h2>Channel</h2>
       {channel ? (

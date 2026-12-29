@@ -17,7 +17,7 @@ export default function MiniAboutPage() {
     <main id="main" className={styles.main}>
       <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
       <div className={styles.feed}>
-        <AboutArticle />
+        <AboutArticle miniApp />
       </div>
     </main>
   );
