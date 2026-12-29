@@ -1,9 +1,12 @@
 "use client";
 
 import { Analytics } from "@vercel/analytics/next";
-import { dropMiniAppEvents } from "@/lib/site";
+import { vercelBeforeSend } from "@/lib/site";
 
-/** Vercel Web Analytics for site pages. Mini app pages send nothing (dropMiniAppEvents). */
+/**
+ * Vercel Web Analytics, mounted on every page by the root layout. Site pages: page views as before. Mini app pages: no
+ * page views, only the "miniapp_open" event without query or fragment (vercelBeforeSend).
+ */
 export function SiteAnalytics() {
-  return <Analytics beforeSend={dropMiniAppEvents} />;
+  return <Analytics beforeSend={vercelBeforeSend} />;
 }

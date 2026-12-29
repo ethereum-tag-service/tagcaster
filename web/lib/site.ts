@@ -1,3 +1,5 @@
+import { isMiniAppOpen, MINIAPP_OPEN_EVENT, withoutQuery } from "@/lib/mini/analytics";
+
 export const SITE_TITLE = "Tagcaster";
 /** Tagcaster's line (owner, 2026-12-26), without its full stop: the home page's about-card heading. */
 export const SITE_TAGLINE = "Hashtags on Farcaster, built on ETS";
@@ -25,14 +27,18 @@ export const MINI_BASE = "/mini";
 /** `/mini` and everything under it. Kept as a regex so the inline GA snippet can use the same test. */
 const MINI_PATH_RE = /^\/mini(\/|$)/;
 
-/** True for a mini app path. Analytics skip these pages until the mini app has its own allowed list of fields. */
+/**
+ * True for a mini app path. These pages send no page views; their one event is "miniapp_open"
+ * (lib/mini/analytics.ts).
+ */
 export function isMiniPath(pathname: string): boolean {
   return MINI_PATH_RE.test(pathname);
 }
 
 /**
  * The inline GA4 snippet. gtag.js loads on every page (Search Console verifies the site by finding it in the
- * <head>), but the page view is configured only off the mini app paths, so mini app pages send GA nothing.
+ * <head>), but gtag is configured only off the mini app paths: mini app pages send GA no page view and no
+ * enhanced-measurement event. GA receives nothing from them.
  */
 export function gaConfigScript(measurementId: string = GA_MEASUREMENT_ID): string {
   return `window.dataLayer = window.dataLayer || [];
@@ -44,15 +50,26 @@ gtag('config', '${measurementId}');
 }
 
 /**
- * Vercel Web Analytics beforeSend: drops events from mini app pages (and any event whose URL does not parse),
- * passes every other event through unchanged.
+ * Vercel Web Analytics beforeSend. Site events pass through unchanged. On mini app pages it drops page views and
+ * every custom event except "miniapp_open" with allowed fields (isMiniAppOpen); that one goes with the URL cut to
+ * origin and path and a payload rebuilt from the two fields. Events whose URL does not parse are dropped.
+ *
+ * The Vercel script hands beforeSend `{ type, url, payload }` and sends the returned url and payload. Its types
+ * declare only `type` and `url`: a script without `payload` gets every mini app event dropped.
  */
-export function dropMiniAppEvents<T extends { url: string }>(event: T): T | null {
+export function vercelBeforeSend<T extends { type: string; url: string }>(event: T): T | null {
   let pathname: string;
   try {
     pathname = new URL(event.url).pathname;
   } catch {
     return null;
   }
-  return isMiniPath(pathname) ? null : event;
+  if (!isMiniPath(pathname)) return event;
+  if (event.type !== "event") return null;
+  const payload = (event as { payload?: unknown }).payload as { name?: unknown; data?: unknown } | undefined;
+  if (!payload || payload.name !== MINIAPP_OPEN_EVENT || !isMiniAppOpen(payload.data)) return null;
+  const url = withoutQuery(event.url);
+  if (!url) return null;
+  const { surface, entry } = payload.data;
+  return { ...event, url, payload: { name: MINIAPP_OPEN_EVENT, data: { surface, entry } } };
 }

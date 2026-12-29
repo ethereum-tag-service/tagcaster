@@ -2,15 +2,16 @@
 // is given; the SDK is passed in (app/mini/MiniAppSdk.tsx loads it), so this file never imports it and site pages
 // never load it.
 //
-// sdk.context comes from the client and is untrusted (Farcaster's docs): it is used for display only (the safe-area
-// padding) and never logged, stored or sent anywhere.
+// sdk.context comes from the client and is untrusted (Farcaster's docs): it is used for the safe-area padding and,
+// through farcasterOpen (lib/mini/analytics.ts), for location.type only. Nothing else in it is logged, stored or sent.
 
+import { farcasterOpen, type MiniAppOpen, WEB_OPEN } from "@/lib/mini/analytics";
 import { MINI_BASE } from "@/lib/site";
 
 /** The part of the Farcaster mini app SDK used here. Its `sdk` object satisfies it (typechecked in MiniAppSdk.tsx). */
 export type MiniSdk = {
   isInMiniApp: (timeoutMs?: number) => Promise<boolean>;
-  context: Promise<{ client?: { safeAreaInsets?: SafeAreaInsets } } | undefined>;
+  context: Promise<{ client?: { safeAreaInsets?: SafeAreaInsets }; location?: unknown } | undefined>;
   actions: {
     ready: () => Promise<void>;
     openUrl: (url: string) => Promise<void>;
@@ -135,11 +136,32 @@ function sendReady(sdk: MiniSdk): void {
  * whether or not detection confirms the client: the splash screen must clear even if the client's context is slow, and
  * ready() is harmless elsewhere. Only after detection confirms the client does it route link clicks through the SDK
  * and pad the body by the client's safe-area insets; it then returns a cleanup. Unconfirmed: null.
+ *
+ * `onOpen` (optional) is called once with the page's open event: surface "web" when the page is not framed or
+ * detection does not confirm a client, else surface "farcaster" with the context's location.type (farcasterOpen).
  */
-export async function startMiniApp(sdk: MiniSdk, doc: DocLike, framed: boolean): Promise<(() => void) | null> {
-  if (!framed) return null;
+export async function startMiniApp(
+  sdk: MiniSdk,
+  doc: DocLike,
+  framed: boolean,
+  onOpen: (open: MiniAppOpen) => void = () => {},
+): Promise<(() => void) | null> {
+  const reportOpen = (open: MiniAppOpen) => {
+    try {
+      onOpen(open);
+    } catch {
+      // Ignored: analytics never break the page.
+    }
+  };
+  if (!framed) {
+    reportOpen(WEB_OPEN);
+    return null;
+  }
   sendReady(sdk);
-  if (!(await detect(sdk))) return null;
+  if (!(await detect(sdk))) {
+    reportOpen(WEB_OPEN);
+    return null;
+  }
 
   const origin = doc.location.origin;
   const onClick = (event: ClickLike) => {
@@ -147,12 +169,14 @@ export async function startMiniApp(sdk: MiniSdk, doc: DocLike, framed: boolean):
   };
   doc.addEventListener("click", onClick);
 
-  let padding: SafeAreaInsets | null = null;
+  let context: Awaited<MiniSdk["context"]> = undefined;
   try {
-    padding = safeAreaPadding((await sdk.context)?.client?.safeAreaInsets);
+    context = await sdk.context;
   } catch {
-    padding = null;
+    context = undefined;
   }
+  reportOpen(farcasterOpen(context?.location));
+  const padding = safeAreaPadding(context?.client?.safeAreaInsets);
   const style = doc.body.style;
   const before = { top: style.paddingTop, bottom: style.paddingBottom, left: style.paddingLeft, right: style.paddingRight };
   if (padding) {

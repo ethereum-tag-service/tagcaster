@@ -16,7 +16,7 @@ function channelAddress(): string | null {
 
 /**
  * The about text, shared by the site's /about and the mini app's /mini/about. `miniApp`: the analytics section says
- * what the mini app does (its pages send analytics nothing: gaConfigScript, dropMiniAppEvents in lib/site.ts).
+ * what the mini app does (no page views, one open event: lib/mini/analytics.ts).
  */
 export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
   const channel = channelAddress();
@@ -52,7 +52,11 @@ export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
 
       <h2>Analytics</h2>
       {miniApp ? (
-        <p>The mini app&apos;s pages send no page views or events to analytics.</p>
+        <p>
+          The mini app&apos;s pages send no page views. Each time the mini app opens, it sends Vercel Web Analytics
+          one event: whether it opened in Farcaster or a web browser, and from where in Farcaster (for example a cast
+          or a notification). It sends nothing about your Farcaster account.
+        </p>
       ) : (
         <p>
           This site uses Google Analytics and Vercel Web Analytics to count visits and see which pages are read. Google

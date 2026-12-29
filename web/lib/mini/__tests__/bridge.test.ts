@@ -228,3 +228,47 @@ describe("startMiniApp", () => {
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 });
+
+describe("startMiniApp open event (onOpen)", () => {
+  const fullContext = {
+    user: { fid: 977233, username: "alice", displayName: "Alice", pfpUrl: "https://i.example/a.png" },
+    client: { clientFid: 9152, added: true, notificationDetails: { url: "https://api.example/notify", token: "secret-token" } },
+    location: { type: "notification", notification: { notificationId: "n-1", title: "New #farcaster", body: "@alice tagged" } },
+  };
+
+  it("in a confirmed client: surface farcaster and the location type, nothing else", async () => {
+    const onOpen = vi.fn();
+    await startMiniApp(mockSdk({ context: fullContext }), fakeDoc(), true, onOpen);
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(onOpen.mock.calls[0][0]).toEqual({ surface: "farcaster", entry: "notification" });
+  });
+
+  it("a plain browser page, or a frame detection does not confirm: surface web", async () => {
+    for (const [sdk, framed] of [
+      [mockSdk(), false],
+      [mockSdk({ inMiniApp: false }), true],
+      [mockSdk({ detectFails: true }), true],
+    ] as const) {
+      const onOpen = vi.fn();
+      await startMiniApp(sdk, fakeDoc(), framed, onOpen);
+      expect(onOpen.mock.calls).toEqual([[{ surface: "web", entry: "web" }]]);
+    }
+  });
+
+  it("context that fails or has no location: entry other", async () => {
+    const failing = mockSdk();
+    failing.context = Promise.reject(new Error("no context"));
+    for (const sdk of [failing, mockSdk({ context: { client: {} } })]) {
+      const onOpen = vi.fn();
+      await startMiniApp(sdk, fakeDoc(), true, onOpen);
+      expect(onOpen.mock.calls).toEqual([[{ surface: "farcaster", entry: "other" }]]);
+    }
+  });
+
+  it("a throwing onOpen does not break the page", async () => {
+    const stop = await startMiniApp(mockSdk(), fakeDoc(), true, () => {
+      throw new Error("analytics down");
+    });
+    expect(stop).toBeTypeOf("function");
+  });
+});
