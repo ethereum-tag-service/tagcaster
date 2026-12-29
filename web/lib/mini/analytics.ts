@@ -88,6 +88,8 @@ export function sendMiniAppOpen(
   try {
     // Off a mini app path (it should not happen), send nothing rather than a referrer.
     if (!blankReferrer(doc)) return false;
+    // If the Analytics component has not mounted yet (no window.va), track() drops the event and this load's open is
+    // lost. Acceptable: it is a count, and creating the queue here could put the event ahead of beforeSend in it.
     track(MINIAPP_OPEN_EVENT, data);
   } catch {
     // Ignored: the page works without it.
