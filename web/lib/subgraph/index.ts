@@ -21,6 +21,7 @@ import {
   ALL_TAGS_QUERY,
   FEED_QUERY,
   feedVariables,
+  MAX_FEED_TAGS,
   foldAsciiCase,
   PAGE_SIZE,
   TAG_QUERY,
@@ -47,7 +48,7 @@ import type {
 export { SubgraphError } from "./errors";
 export type { SubgraphErrorCode } from "./errors";
 export type * from "./types";
-export { PAGE_SIZE, WINDOW_SIZE } from "./queries";
+export { MAX_FEED_TAGS, PAGE_SIZE, WINDOW_SIZE } from "./queries";
 
 export const REVALIDATE_NEWEST_S = 30;
 export const REVALIDATE_OLDER_S = 86_400;
@@ -65,6 +66,23 @@ export async function getFeed(options: FeedOptions = {}): Promise<FeedPage> {
 export async function getTagFeed(machineName: string, options: FeedOptions = {}): Promise<FeedPage> {
   const name = normalizeMachineName(machineName);
   return feedPage({ kind: "tag", machineName: name }, options, [`tag:${name}`]);
+}
+
+/**
+ * Records on the channel that carry any of these tags, newest first; a record with several of them appears once.
+ * Names are normalized as in getTagFeed, deduped and sorted, so the query (and its cache key) does not depend on the
+ * order they were given in. The cursor is the usual timestamp + id: it does not depend on the tag set either, so a
+ * page read after the set changed continues from the same position with the new set.
+ *
+ * The person's tag set is in the variables, so the cache key; the cached value is public subgraph data, the same for
+ * anyone with the same set.
+ */
+export async function getTagsFeed(machineNames: string[], options: FeedOptions = {}): Promise<FeedPage> {
+  const names = [...new Set(machineNames.map(normalizeMachineName))].sort();
+  if (names.length === 0 || names.length > MAX_FEED_TAGS) {
+    throw new SubgraphError("invalid_input", `Give 1 to ${MAX_FEED_TAGS} tags`);
+  }
+  return feedPage({ kind: "tags", machineNames: names }, options, ["tags"]);
 }
 
 export async function getTaggerFeed(address: string, options: FeedOptions = {}): Promise<FeedPage> {

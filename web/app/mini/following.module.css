@@ -1,0 +1,100 @@
+/* The slim home's Following view: the view tabs, the row of followed tags, and each cast's followed-tag label. */
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.tab {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--tc-border);
+  border-radius: 8px;
+  background: var(--tc-card);
+  color: var(--tc-muted-strong);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab[aria-pressed="true"] {
+  border-color: var(--tc-text);
+  color: var(--tc-text);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 0;
+}
+
+.followed {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--tc-input-border);
+  border-radius: 999px;
+  background: var(--tc-card);
+  color: var(--tc-chip-text);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.followed .chip {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right: 0;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--tc-brand);
+  border-color: var(--tc-brand);
+  color: #ffffff;
+}
+
+.unfollow {
+  min-width: 40px;
+  min-height: 44px;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--tc-input-border);
+  border-left: 0;
+  border-radius: 0 999px 999px 0;
+  background: var(--tc-card);
+  color: var(--tc-muted);
+  font: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.unfollow:hover {
+  color: var(--tc-text);
+}
+
+.message {
+  min-height: 1px;
+  margin: 8px 0 12px;
+  font-size: 14px;
+  color: var(--tc-muted-strong);
+}
+
+.matched {
+  margin: 0;
+  padding: 10px 16px 0;
+  font-size: 13px;
+  color: var(--tc-muted);
+  overflow-wrap: anywhere;
+}
+
+.prompt {
+  margin: 0 0 12px;
+  font-size: 15px;
+  color: var(--tc-muted-strong);
+}

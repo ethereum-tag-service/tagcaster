@@ -125,6 +125,14 @@ Key environment variables (full list: `.env.example`):
 - Limit: 100 follows per person (`MAX_FOLLOWS`), enforced by `follow_counts` and its CHECK constraint, updated in the same statement as the follow row (`web/lib/db/follows.ts`). Changing the limit needs a migration. `web/lib/db/__tests__/follows.postgres.test.ts` races follows on a real Postgres; opt-in with `TEST_POSTGRES_URL` (local throwaway database).
 - Rate limit: 60 requests per minute per fid, fixed window in the Upstash Redis (`KV_*`, `web/lib/rate-limit.ts`). Fails open: with Redis unset or failing, requests are allowed and the failure is logged by error name.
 
+### Viewer Following timeline
+
+`GET /api/following[?cursor=…][&tag=…]` (`web/lib/following/api.ts`; shapes in its header): one page of records carrying any of the signed-in person's followed tags, newest first, each card with the followed tags it carries (`matched`). The fid comes only from `verifyFarcasterAuth`; the tag list is read from the database on every request, never from the client. `Cache-Control: private, no-store`; its own rate limit (`following`, 60 per minute per fid).
+
+- Subgraph filter: `tags_: { machineName_in: [...] }` (`getTagsFeed`, `feedWhere` kind `tags`); `tags_machineName_in` is refused by graph-node. Up to 100 names (`MAX_FEED_TAGS`); a record with several followed tags comes back once (checked 2026-12-29, `tagcaster-88r.11`).
+- Paging uses the feed's timestamp + id cursor, which does not depend on the tag set: after a follow or unfollow the next page continues from the same position with the new set.
+- The slim home (`web/app/mini/FollowingHome.tsx`) opens on Following inside Farcaster with at least one follow; otherwise (no follows, outside Farcaster, list unavailable) it shows the top tags, with a follow prompt when signed in with no follows. The row of followed tags filters the timeline (page state, not a URL) or unfollows (optimistic, put back with the API's message on failure).
+
 ### Viewer release
 
 Merging to `main` does not put tagcaster.app live. Vercel (project `tagcaster-web`) builds a production deployment that stays unpromoted; a release promotes one deployment by SHA, with owner approval for each promotion. Steps, smoke checks and rollback: [docs/RUNBOOK.md](./docs/RUNBOOK.md#release-the-viewer-tagcasterapp). `dev.tagcaster.app` (branch `dev`) is not a release target.
