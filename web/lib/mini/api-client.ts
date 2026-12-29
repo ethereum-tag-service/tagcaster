@@ -8,7 +8,21 @@
 export type MiniAuth = { getToken: () => Promise<{ token: string }> };
 
 /** Codes added by this client; the API's own codes (lib/follows/api.ts ErrorCode) come through unchanged. */
-export type ClientErrorCode = "outside_farcaster" | "sign_in_failed" | "network" | "bad_response";
+export type ClientErrorCode = "outside_farcaster" | "sign_in_failed" | "network" | "timeout" | "bad_response";
+
+/** How long one API call (response and body) may take. */
+export const REQUEST_TIMEOUT_MS = 10_000;
+/** How long getToken may take. Longer than a request: the client may ask the person to approve the sign-in. */
+export const SIGN_IN_TIMEOUT_MS = 30_000;
+
+const TIMED_OUT = Symbol("timed out");
+
+/** `promise`, or TIMED_OUT after `ms`; the timer is cleared either way. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<typeof TIMED_OUT>((resolve) => (timer = setTimeout(() => resolve(TIMED_OUT), ms)));
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
+}
 
 export type ApiFailure = { ok: false; status: number; code: string; message: string };
 export type ApiResult<T> = { ok: true; status: number; data: T } | ApiFailure;
@@ -17,6 +31,7 @@ export const CLIENT_MESSAGES: Record<ClientErrorCode, string> = {
   outside_farcaster: "Open Tagcaster in Farcaster to follow tags.",
   sign_in_failed: "Farcaster sign-in didn't finish. Try again.",
   network: "Couldn't reach Tagcaster. Check your connection and try again.",
+  timeout: "Tagcaster took too long to answer. Try again.",
   bad_response: "Something went wrong. Try again soon.",
 };
 
@@ -78,7 +93,9 @@ export function createMiniApiClient({
       if (!handle) return clientFailure("outside_farcaster");
       let token: string;
       try {
-        token = (await handle.getToken()).token;
+        const got = await within(handle.getToken(), SIGN_IN_TIMEOUT_MS);
+        if (got === TIMED_OUT) return clientFailure("timeout");
+        token = got.token;
       } catch {
         return clientFailure("sign_in_failed");
       }
@@ -86,23 +103,39 @@ export function createMiniApiClient({
 
       const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: "application/json" };
       if (body !== undefined) headers["Content-Type"] = "application/json";
+      // One deadline for the response and its body: it aborts the request, and the race also ends a fetch that
+      // ignores the signal.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(TIMED_OUT);
+        }, REQUEST_TIMEOUT_MS);
+      });
       let response: Response;
-      try {
-        response = await fetchImpl(path, {
-          method,
-          headers,
-          body: body === undefined ? undefined : JSON.stringify(body),
-          cache: "no-store",
-          credentials: "omit",
-        });
-      } catch {
-        return clientFailure("network");
-      }
       let data: unknown = null;
       try {
-        data = await response.json();
+        const answered = await Promise.race([
+          fetchImpl(path, {
+            method,
+            headers,
+            body: body === undefined ? undefined : JSON.stringify(body),
+            cache: "no-store",
+            credentials: "omit",
+            signal: controller.signal,
+          }),
+          expired,
+        ]);
+        if (answered === TIMED_OUT) return clientFailure("timeout");
+        response = answered;
+        const parsed = await Promise.race([response.json().then((value: unknown) => ({ value }), () => ({ value: null })), expired]);
+        if (parsed === TIMED_OUT || controller.signal.aborted) return clientFailure("timeout");
+        data = parsed.value;
       } catch {
-        data = null;
+        return clientFailure(controller.signal.aborted ? "timeout" : "network");
+      } finally {
+        clearTimeout(timer);
       }
       if (response.ok) {
         return data === null ? { ...clientFailure("bad_response"), status: response.status } : { ok: true, status: response.status, data: data as T };

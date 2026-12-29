@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { CLIENT_MESSAGES, createMiniApiClient, createMiniAuthSource, type MiniAuth } from "@/lib/mini/api-client";
+import {
+  CLIENT_MESSAGES,
+  createMiniApiClient,
+  createMiniAuthSource,
+  REQUEST_TIMEOUT_MS,
+  SIGN_IN_TIMEOUT_MS,
+  type MiniAuth,
+} from "@/lib/mini/api-client";
 
 const TOKEN = "header.payload.signature";
 
@@ -78,6 +85,55 @@ describe("createMiniApiClient", () => {
       code: "limit_reached",
       message: "You can follow up to 100 tags.",
     });
+  });
+
+  it("a fetch that never settles ends as 'timeout' after REQUEST_TIMEOUT_MS, and the request is aborted", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | undefined;
+      const client = createMiniApiClient({
+        auth: auth(),
+        fetch: (_path, init) => {
+          signal = init.signal ?? undefined;
+          return new Promise<Response>(() => {});
+        },
+      });
+      const pending = client.request("/api/follows", { method: "POST", body: { tag: "#Base" } });
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+      expect(signal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toEqual({ ok: false, status: 0, code: "timeout", message: CLIENT_MESSAGES.timeout });
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a body that never arrives also ends as 'timeout'", async () => {
+    vi.useFakeTimers();
+    try {
+      const stalled = { ok: true, status: 200, json: () => new Promise(() => {}) } as unknown as Response;
+      const client = createMiniApiClient({ auth: auth(), fetch: () => Promise.resolve(stalled) });
+      const pending = client.request("/api/follows");
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(await pending).toMatchObject({ ok: false, code: "timeout" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a getToken that never settles ends as 'timeout' after SIGN_IN_TIMEOUT_MS, with no request", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = vi.fn();
+      const client = createMiniApiClient({ auth: auth(() => new Promise(() => {})), fetch });
+      const pending = client.request("/api/follows");
+      await vi.advanceTimersByTimeAsync(SIGN_IN_TIMEOUT_MS);
+      expect(await pending).toMatchObject({ ok: false, code: "timeout" });
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a network error or a body that is not the API's is a generic failure that never carries the token", async () => {
