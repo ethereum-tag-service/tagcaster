@@ -41,7 +41,9 @@ function fail(status: number, code: PersonDataErrorCode, message: string, header
   return json(status, { error: { code, message } }, headers);
 }
 
-const unavailable = () => fail(503, "unavailable", "Your data couldn't be deleted right now. Nothing was changed. Try again soon.");
+// Not "nothing was changed": the first statement of deletePersonData may have committed before the cleanup statement
+// (or Neon's response) failed. Deleting again is safe.
+const unavailable = () => fail(503, "unavailable", "Your data may not be fully deleted. Try again.");
 
 /** Runs a handler; an unexpected error (the database, most often) is a 503, logged by name and code only. */
 async function guarded(label: string, run: () => Promise<Response>): Promise<Response> {

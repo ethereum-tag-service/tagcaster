@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 //
-// Delete my data mounted in a DOM: effects run and clicks are real React events.
+// The mini app's delete control mounted in a DOM: effects run and clicks are real React events.
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DELETE_CONFIRM_COPY, DELETE_OUTSIDE_COPY, DeleteMyData } from "@/app/mini/DeleteMyData";
+import { DELETE_CONFIRM_COPY, DELETE_LABEL, DELETE_OUTSIDE_COPY, DeleteMyData } from "@/app/mini/DeleteMyData";
 import { createMiniApiClient, createMiniAuthSource } from "@/lib/mini/api-client";
 import { deletedMessage } from "@/lib/mini/delete-data";
 
@@ -34,9 +34,9 @@ function fakeApi({ inside = true } = {}) {
 const byName = (name: string) => screen.getByRole("button", { name });
 const status = () => screen.getByRole("status");
 
-/** Waits until the client has been checked: "Delete my data" is enabled. */
+/** Waits until the client has been checked: the first button is enabled. */
 async function ready() {
-  await waitFor(() => expect(byName("Delete my data")).toHaveProperty("disabled", false));
+  await waitFor(() => expect(byName(DELETE_LABEL)).toHaveProperty("disabled", false));
 }
 
 afterEach(() => {
@@ -44,13 +44,11 @@ afterEach(() => {
 });
 
 describe("deletedMessage", () => {
-  it("names what was deleted, with singular and plural", () => {
-    expect(deletedMessage({ follows: 2, events: 1 })).toBe(
-      "Done. Deleted 2 followed tags and 1 usage event. Tagcaster now stores nothing for your Farcaster account.",
-    );
-    expect(deletedMessage({ follows: 1, events: 0 })).toContain("Deleted 1 followed tag and 0 usage events.");
-    expect(deletedMessage({ follows: 0, events: 0 })).toBe("Done. Tagcaster had no data stored for your Farcaster account.");
-    expect(deletedMessage(null)).toBe("Done. Tagcaster had no data stored for your Farcaster account.");
+  it("says the follows and data are gone, never that Tagcaster stores nothing", () => {
+    expect(deletedMessage({ follows: 2, events: 1 })).toBe("Done. You follow no tags, and your data is deleted.");
+    expect(deletedMessage({ follows: 0, events: 1 })).toBe("Done. You follow no tags, and your data is deleted.");
+    expect(deletedMessage({ follows: 0, events: 0 })).toBe("Done. Tagcaster had no follow data for you.");
+    expect(deletedMessage(null)).toBe("Done. Tagcaster had no follow data for you.");
   });
 });
 
@@ -72,14 +70,38 @@ describe("DeleteMyData (mounted)", () => {
     render(<DeleteMyData client={api.client} />);
     await ready();
 
-    fireEvent.click(byName("Delete my data"));
+    fireEvent.click(byName(DELETE_LABEL));
     expect(screen.getByText(DELETE_CONFIRM_COPY)).toBeTruthy();
-    expect(document.activeElement).toBe(byName("Delete"));
+    // Focus goes to Cancel, not to the destructive button.
+    expect(document.activeElement).toBe(byName("Cancel"));
     fireEvent.click(byName("Cancel"));
     await ready();
-    expect(document.activeElement).toBe(byName("Delete my data"));
+    expect(document.activeElement).toBe(byName(DELETE_LABEL));
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(api.calls).toEqual([]);
+  });
+
+  it("a held or repeated Enter on the first button lands on Cancel and deletes nothing", async () => {
+    const api = fakeApi();
+    render(<DeleteMyData client={api.client} />);
+    await ready();
+
+    const first = byName(DELETE_LABEL);
+    first.focus();
+    // Enter on a focused button: keydown, then the click it activates.
+    fireEvent.keyDown(first, { key: "Enter" });
+    fireEvent.click(first);
+    // Key repeat: the next Enter goes to whatever has focus now.
+    for (let i = 0; i < 3; i++) {
+      const focused = document.activeElement as HTMLElement;
+      fireEvent.keyDown(focused, { key: "Enter", repeat: true });
+      fireEvent.click(focused);
+    }
+    // A double tap on the first button's element does nothing more either: it is gone.
+    fireEvent.click(first);
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(api.calls).toEqual([]);
+    expect(byName(DELETE_LABEL)).toHaveProperty("disabled", false);
   });
 
   it("confirming sends one DELETE /api/me/data and announces what was deleted", async () => {
@@ -87,7 +109,7 @@ describe("DeleteMyData (mounted)", () => {
     render(<DeleteMyData client={api.client} />);
     await ready();
 
-    fireEvent.click(byName("Delete my data"));
+    fireEvent.click(byName(DELETE_LABEL));
     fireEvent.click(byName("Delete"));
     await waitFor(() => expect(api.calls).toHaveLength(1));
     expect(api.calls[0]).toMatchObject({ method: "DELETE", path: "/api/me/data" });
@@ -108,10 +130,10 @@ describe("DeleteMyData (mounted)", () => {
     render(<DeleteMyData client={api.client} />);
     await ready();
 
-    fireEvent.click(byName("Delete my data"));
+    fireEvent.click(byName(DELETE_LABEL));
     fireEvent.click(byName("Delete"));
     await waitFor(() => expect(api.calls).toHaveLength(1));
-    const message = "Your data couldn't be deleted right now. Nothing was changed. Try again soon.";
+    const message = "Your data may not be fully deleted. Try again.";
     await act(async () => api.calls[0].respond(503, { error: { code: "unavailable", message } }));
     await ready();
     expect(status().textContent).toBe(message);

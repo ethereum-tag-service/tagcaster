@@ -14,12 +14,15 @@ export function deleteMyData(client: MiniApiClient): Promise<ApiResult<{ deleted
   return client.request<{ deleted: DeletedCounts }>(DELETE_DATA_PATH, { method: "DELETE" });
 }
 
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const DELETED_COPY = "Done. You follow no tags, and your data is deleted.";
+export const NOTHING_DELETED_COPY = "Done. Tagcaster had no follow data for you.";
 
-/** What the person reads once the deletion succeeded. */
+/**
+ * What the person reads once the deletion succeeded. It never says Tagcaster stores nothing: the processor keeps
+ * public cast data, which this does not touch.
+ */
 export function deletedMessage(deleted: Partial<DeletedCounts> | null | undefined): string {
   const follows = Number.isSafeInteger(deleted?.follows) ? (deleted?.follows as number) : 0;
   const events = Number.isSafeInteger(deleted?.events) ? (deleted?.events as number) : 0;
-  if (follows === 0 && events === 0) return "Done. Tagcaster had no data stored for your Farcaster account.";
-  return `Done. Deleted ${plural(follows, "followed tag", "followed tags")} and ${plural(events, "usage event", "usage events")}. Tagcaster now stores nothing for your Farcaster account.`;
+  return follows === 0 && events === 0 ? NOTHING_DELETED_COPY : DELETED_COPY;
 }

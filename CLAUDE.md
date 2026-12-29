@@ -127,10 +127,10 @@ Key environment variables (full list: `.env.example`):
 
 ### Viewer personal data and deletion
 
-`DELETE /api/me/data` (`web/lib/person/api.ts`; 10 per minute per fid) deletes everything the viewer database holds for the signed-in fid, through `deletePersonData` in `web/lib/db/person.ts`, the one place that does. The mini app's About page has the "Delete my data" button (`web/app/mini/DeleteMyData.tsx`); the about text's "Your data" section (`web/components/site/AboutArticle.tsx`) says what is stored.
+`DELETE /api/me/data` (`web/lib/person/api.ts`; 10 per minute per fid) deletes everything the viewer database holds for the signed-in fid, through `deletePersonData` in `web/lib/db/person.ts`, the one place that does. The mini app's About page has the "Unfollow all and delete my data" button (`web/app/mini/DeleteMyData.tsx`). The about text's "Your data" section (`web/components/site/AboutArticle.tsx`, site and mini app) is two owner-approved sentences (2026-12-30) on what is stored and where to delete it; the mini app shows the button after them.
 
-- A change that adds a table with a `fid` column (digests, a send log, share codes) must extend `deletePersonData`, its seed in `web/lib/db/__tests__/person.test.ts` (the test fails until it does), and the "Your data" text. Deleting must also cancel a digest not yet sent.
-- The wording of "Your data" needs owner approval.
+- A later bead that adds personal data must update both the deletion module (`deletePersonData`) and the "Your data" sentences. A table with a `fid` column (digests, a send log, share codes) also needs its seed in `web/lib/db/__tests__/person.test.ts` (the test fails until it has one). Deleting must also cancel a digest not yet sent.
+- Changing the "Your data" wording needs owner approval.
 
 ### Viewer release
 

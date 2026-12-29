@@ -17,11 +17,11 @@ function channelAddress(): string | null {
 
 /**
  * The about text, shared by the site's /about and the mini app's /mini/about. `miniApp`: the analytics section says
- * what the mini app does (no page views, one open event: lib/mini/analytics.ts), and "Your data" ends with
- * `deleteControl` (the mini app's Delete my data) instead of a pointer to the mini app.
+ * what the mini app does (no page views, one open event: lib/mini/analytics.ts), and "Your data" is followed by
+ * `deleteControl` (the mini app's delete button).
  *
- * "Your data" lists what Tagcaster's database holds per person. A change that stores more (digests, a send log,
- * share codes) updates it, and deletePersonData in lib/db/person.ts.
+ * "Your data" is two owner-approved sentences on what Tagcaster's database holds per person. A change that stores
+ * more personal data (digests, a send log, share codes) updates them, and deletePersonData in lib/db/person.ts.
  */
 export function AboutArticle({ miniApp = false, deleteControl }: { miniApp?: boolean; deleteControl?: ReactNode } = {}) {
   const channel = channelAddress();
@@ -71,42 +71,12 @@ export function AboutArticle({ miniApp = false, deleteControl }: { miniApp?: boo
 
       <h2 id="your-data">Your data</h2>
       <p>
-        {miniApp ? null : "You follow tags in the Tagcaster mini app in Farcaster. "}When you follow a tag, the mini app
-        signs you in with Farcaster, and Tagcaster stores:
+        When you follow tags in the mini app, Tagcaster privately stores your Farcaster ID, the tags you follow, and
+        when you first followed one, so it can show you their casts. You can delete this any time from the mini
+        app&apos;s About page; everything else Tagcaster keeps comes from public casts, which stay on Farcaster and
+        onchain.
       </p>
-      <ul>
-        <li>your Farcaster ID;</li>
-        <li>the tags you follow, and when you followed each one;</li>
-        <li>usage events: today only the time of your first follow, with no tag.</li>
-      </ul>
-      <p>
-        Tagcaster uses this to show the tags you follow and, later, to send you notifications about them. The time of
-        your first follow counts how many people have used following.
-      </p>
-      <p>
-        This data is kept in Tagcaster&apos;s database (Neon, on Vercel). It is not public: it is not shown to anyone
-        and not written onchain. To limit requests, a counter under your Farcaster ID is also kept for up to two
-        minutes (Upstash Redis, on Vercel). Hashtags in your casts are separate: Tagcaster writes them onchain to ETS,
-        where anyone can read them.
-      </p>
-      <p>
-        Permission to send you notifications is held by your Farcaster client and by Neynar, the service Tagcaster uses
-        to send them, not by Tagcaster&apos;s database. Tagcaster sends no notifications yet. To turn them off, turn off
-        notifications for Tagcaster in your Farcaster client, or remove the mini app.
-      </p>
-      {miniApp ? (
-        <>
-          <p>
-            Delete my data removes everything Tagcaster&apos;s database holds for your Farcaster ID, at once. It does
-            not turn off notifications or remove records already onchain.
-          </p>
-          {deleteControl}
-        </>
-      ) : (
-        <p>
-          To delete it all, open Tagcaster in Farcaster and use Delete my data on its About page. Deletion is immediate.
-        </p>
-      )}
+      {miniApp ? deleteControl : null}
 
       <h2>Channel</h2>
       {channel ? (

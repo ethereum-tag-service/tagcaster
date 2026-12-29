@@ -7,8 +7,8 @@ import own from "./delete-data.module.css";
 import styles from "./follow.module.css";
 
 export const DELETE_OUTSIDE_COPY = "Open in Farcaster to delete your data.";
-export const DELETE_CONFIRM_COPY =
-  "This deletes the tags you follow and your usage events from Tagcaster's database. It can't be undone.";
+export const DELETE_LABEL = "Unfollow all and delete my data";
+export const DELETE_CONFIRM_COPY = "This unfollows every tag and deletes your data from Tagcaster. It can't be undone.";
 
 type Step =
   /** Not known yet whether this is a Farcaster client: the button is shown disabled. */
@@ -21,16 +21,19 @@ type Step =
   | "pending";
 
 /**
- * Delete everything Tagcaster stores for the signed-in person, inside a Farcaster client. Two clicks: "Delete my data"
- * asks, "Delete" sends DELETE /api/me/data. The outcome (what was deleted, or the API's message) is announced in a
- * status line. Outside a client it shows a one-line note instead.
+ * Delete everything Tagcaster stores for the signed-in person, inside a Farcaster client. Two clicks: the first button
+ * asks, "Delete" sends DELETE /api/me/data. The outcome (or the API's message) is announced in a status line. Outside a
+ * client it shows a one-line note instead.
+ *
+ * When the question opens, focus goes to Cancel, never to Delete: Delete takes the first button's place, so a held or
+ * repeated Enter (or a double tap) on the first button must not land on it.
  */
 export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiClient }) {
   const [step, setStep] = useState<Step>("checking");
   const [message, setMessage] = useState<string | null>(null);
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const startRef = useRef<HTMLButtonElement>(null);
-  const focusNext = useRef<"confirm" | "start" | null>(null);
+  const focusNext = useRef<"cancel" | "start" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -44,7 +47,7 @@ export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiCli
 
   // Keep keyboard and screen reader focus on the control that replaced the one just used.
   useEffect(() => {
-    const target = focusNext.current === "confirm" ? confirmRef.current : focusNext.current === "start" ? startRef.current : null;
+    const target = focusNext.current === "cancel" ? cancelRef.current : focusNext.current === "start" ? startRef.current : null;
     if (target) {
       target.focus();
       focusNext.current = null;
@@ -56,7 +59,7 @@ export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiCli
   const ask = () => {
     if (step !== "idle") return;
     setMessage(null);
-    focusNext.current = "confirm";
+    focusNext.current = "cancel";
     setStep("confirming");
   };
   const cancel = () => {
@@ -79,7 +82,6 @@ export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiCli
         <>
           <p className={own.line}>{DELETE_CONFIRM_COPY}</p>
           <button
-            ref={confirmRef}
             type="button"
             className={styles.button}
             aria-busy={step === "pending" || undefined}
@@ -88,6 +90,7 @@ export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiCli
             {step === "pending" ? "Deleting…" : "Delete"}
           </button>
           <button
+            ref={cancelRef}
             type="button"
             className={`${styles.button} ${styles.followed}`}
             disabled={step === "pending"}
@@ -98,7 +101,7 @@ export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiCli
         </>
       ) : (
         <button ref={startRef} type="button" className={styles.button} disabled={step === "checking"} onClick={ask}>
-          Delete my data
+          {DELETE_LABEL}
         </button>
       )}
       {/* Always rendered, so the outcome is announced when it appears. */}

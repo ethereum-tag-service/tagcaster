@@ -68,25 +68,30 @@ describe("about text", () => {
     expect(site).toContain("This site uses Google Analytics and Vercel Web Analytics");
   });
 
-  it("both say what is stored, why, that it is not public, and name Neynar for notifications", () => {
-    for (const html of [renderToStaticMarkup(<MiniAboutPage />), renderToStaticMarkup(<SiteAboutPage />)]) {
-      expect(html).toContain('<h2 id="your-data">Your data</h2>');
-      expect(html).toContain("your Farcaster ID;");
-      expect(html).toContain("the tags you follow, and when you followed each one;");
-      expect(html).toContain("usage events: today only the time of your first follow, with no tag.");
-      expect(html).toContain("It is not public: it is not shown to anyone and not written onchain.");
-      expect(html).toContain("by Neynar, the service Tagcaster uses to send them");
-      expect(html).toContain("turn off notifications for Tagcaster in your Farcaster client, or remove the mini app.");
+  it("both have the owner-approved two sentences under Your data, and nothing more", () => {
+    const yourData =
+      '<h2 id="your-data">Your data</h2><p>When you follow tags in the mini app, Tagcaster privately stores your ' +
+      "Farcaster ID, the tags you follow, and when you first followed one, so it can show you their casts. You can " +
+      "delete this any time from the mini app&#x27;s About page; everything else Tagcaster keeps comes from public " +
+      "casts, which stay on Farcaster and onchain.</p>";
+    const site = renderToStaticMarkup(<SiteAboutPage />);
+    expect(site).toContain(`${yourData}<h2>Channel</h2>`);
+    const mini = renderToStaticMarkup(<MiniAboutPage />);
+    expect(mini).toContain(yourData);
+    // The longer draft's paragraphs are gone.
+    for (const html of [site, mini]) {
+      expect(html).not.toMatch(/notification permission|Permission to send you notifications/i);
+      expect(html).not.toContain("Upstash");
+      expect(html).not.toContain("not written onchain");
     }
   });
 
-  it("the mini app's about has the Delete my data control; the site's points to the mini app", () => {
+  it("the mini app's about has the delete control after the text; the site's has no button", () => {
     const mini = renderToStaticMarkup(<MiniAboutPage />);
     // Server render: the control starts disabled until the client knows it is inside Farcaster.
-    expect(mini).toMatch(/<button[^>]*disabled=""[^>]*>Delete my data<\/button>/);
+    expect(mini).toMatch(/onchain\.<\/p><div[^>]*><button[^>]*disabled=""[^>]*>Unfollow all and delete my data<\/button>/);
     expect(mini).toContain('role="status"');
     const site = renderToStaticMarkup(<SiteAboutPage />);
-    expect(site).toContain("open Tagcaster in Farcaster and use Delete my data on its About page");
     expect(site).not.toContain("<button");
   });
 });

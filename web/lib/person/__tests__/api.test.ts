@@ -162,7 +162,7 @@ describe("DELETE /api/me/data", () => {
     expect(res.status).toBe(503);
     expectPrivate(res);
     expect(await bodyOf(res)).toEqual({
-      error: { code: "unavailable", message: "Your data couldn't be deleted right now. Nothing was changed. Try again soon." },
+      error: { code: "unavailable", message: "Your data may not be fully deleted. Try again." },
     });
     const output = logged.mock.calls.flat().join("\n");
     expect(output).toContain("[person-data] delete failed: Error");
