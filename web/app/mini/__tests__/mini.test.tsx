@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import MiniLayout, { metadata as layoutMetadata } from "@/app/mini/layout";
-import { metadata as aboutMetadata } from "@/app/mini/about/page";
+import MiniAboutPage, { metadata as aboutMetadata } from "@/app/mini/about/page";
 import { metadata as homeMetadata } from "@/app/mini/page";
 import { generateMetadata as tagMetadata } from "@/app/mini/tag/[name]/page";
-import { metadata as siteAboutMetadata } from "@/app/(site)/about/page";
+import SiteAboutPage, { metadata as siteAboutMetadata } from "@/app/(site)/about/page";
 import { miniPageMetadata, pageMetadata } from "@/lib/site-metadata";
 
 const tagProps = (name: string) => ({ params: Promise.resolve({ name }), searchParams: Promise.resolve({}) });
@@ -15,6 +15,13 @@ const tagProps = (name: string) => ({ params: Promise.resolve({ name }), searchP
 describe("mini app metadata", () => {
   it("is noindex in the layout, for pages without their own (not-found, error)", () => {
     expect(layoutMetadata.robots).toEqual({ index: false });
+  });
+
+  it("layout (not-found, error): no canonical and no og:url, instead of the root's '/'", () => {
+    expect(layoutMetadata.alternates).toEqual({ canonical: null });
+    expect(layoutMetadata.openGraph).toBeDefined();
+    expect(layoutMetadata.openGraph).not.toHaveProperty("url");
+    expect(layoutMetadata.openGraph).toEqual({ ...pageMetadata("Tagcaster", "/").openGraph, url: undefined });
   });
 
   it("miniPageMetadata is pageMetadata for the site page, plus noindex", () => {
@@ -46,6 +53,17 @@ describe("mini app metadata", () => {
     expect(meta.openGraph?.url).toBe("/tag/farcaster");
     expect(JSON.stringify(meta.openGraph?.images)).toContain("/tag/farcaster/og");
     expect(meta.title).toBe("#Farcaster");
+  });
+});
+
+describe("about text", () => {
+  it("the mini app's about does not claim analytics; the site's does", () => {
+    const mini = renderToStaticMarkup(<MiniAboutPage />);
+    expect(mini).not.toContain("Google Analytics");
+    expect(mini).not.toContain("Vercel Web Analytics");
+    expect(mini).toContain("send no page views or events to analytics");
+    const site = renderToStaticMarkup(<SiteAboutPage />);
+    expect(site).toContain("This site uses Google Analytics and Vercel Web Analytics");
   });
 });
 

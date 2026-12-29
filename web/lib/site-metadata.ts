@@ -25,6 +25,11 @@ export function tagImagePath(machineName: string): string {
   return `/tag/${encodeURIComponent(machineName)}/og`;
 }
 
+/** Path of a tag's Farcaster embed image, 3:2 (`app/(site)/tag/[name]/og/miniapp/route.tsx`). */
+export function tagMiniAppImagePath(machineName: string): string {
+  return `${tagImagePath(machineName)}/miniapp`;
+}
+
 /** Path of a tagger's link-preview image (`app/(site)/tagger/[address]/og/route.tsx`). */
 export function taggerImagePath(address: string): string {
   return `/tagger/${address}/og`;
