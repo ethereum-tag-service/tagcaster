@@ -27,15 +27,37 @@ export type AccountAssociation = { header: string; payload: string; signature: s
 /** `process.env` or a test stand-in. Reads FARCASTER_ACCOUNT_ASSOCIATION_{HEADER,PAYLOAD,SIGNATURE} and NEYNAR_CLIENT_ID. */
 export type ManifestEnv = Readonly<Record<string, string | undefined>>;
 
+/** The `domain` the association payload signs (base64url JSON `{"domain": "…"}`), or undefined if it does not decode. */
+export function associationDomain(payload: string): string | undefined {
+  try {
+    const decoded: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const domain = (decoded as { domain?: unknown } | null)?.domain;
+    return typeof domain === "string" && domain ? domain : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The signed domain association, or undefined unless all three parts are set. It is signed for one exact domain, so
- * it comes from the environment of the deployment that serves that domain, never from code.
+ * The signed domain association, or undefined unless all three parts are set and the payload signs the domain of
+ * `siteUrl`. It is signed for one exact domain, so it comes from the environment of the deployment that serves that
+ * domain, never from code. An association for another domain (say production's, copied to dev) is left out with a
+ * warning naming both domains; hosts would reject it anyway. The header, payload and signature are never logged.
  */
-export function accountAssociation(env: ManifestEnv): AccountAssociation | undefined {
+export function accountAssociation(env: ManifestEnv, siteUrl: string = SITE_URL): AccountAssociation | undefined {
   const header = env.FARCASTER_ACCOUNT_ASSOCIATION_HEADER?.trim();
   const payload = env.FARCASTER_ACCOUNT_ASSOCIATION_PAYLOAD?.trim();
   const signature = env.FARCASTER_ACCOUNT_ASSOCIATION_SIGNATURE?.trim();
-  return header && payload && signature ? { header, payload, signature } : undefined;
+  if (!header || !payload || !signature) return undefined;
+  const signed = associationDomain(payload);
+  const serving = new URL(siteUrl).hostname;
+  if (signed?.toLowerCase() !== serving) {
+    console.warn(
+      `[farcaster-manifest] accountAssociation left out: it signs ${signed ? `domain ${signed}` : "no readable domain"}, this deployment serves ${serving}`,
+    );
+    return undefined;
+  }
+  return { header, payload, signature };
 }
 
 /** Neynar's event endpoint for the app (it stores notification tokens and sends notifications), or undefined. */
@@ -51,7 +73,7 @@ export function neynarWebhookUrl(clientId: string | undefined): string | undefin
  */
 export function farcasterManifest(env: ManifestEnv, siteUrl: string = SITE_URL) {
   const url = (path: string) => new URL(path, siteUrl).toString();
-  const association = accountAssociation(env);
+  const association = accountAssociation(env, siteUrl);
   const webhookUrl = neynarWebhookUrl(env.NEYNAR_CLIENT_ID);
   // dev.tagcaster.app (and any preview) is a separate Farcaster app; its name tells it apart in the client.
   const production = new URL(siteUrl).origin === PRODUCTION_SITE_URL;
