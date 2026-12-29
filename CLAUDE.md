@@ -114,6 +114,17 @@ Key environment variables (full list: `.env.example`):
 
 `SUBGRAPH_URL` is key-free. `SUBGRAPH_API_KEY` is required for, and sent only to, `https://gateway.thegraph.com` (as `Authorization: Bearer`); it is ignored for Studio or any other URL. Redirects are refused. See the README `web/` section and `web/.env.example`.
 
+### Viewer database
+
+`web/` has its own Postgres (Neon via the Vercel Marketplace), separate from the processor's. Two stores, no branching: `tagcaster-web` (Production) and `tagcaster-web-preview` (Preview: every preview deployment and dev.tagcaster.app share it; no production data). Schema `web/db/schema.ts`, migrations `web/drizzle/` (additive only), client `web/lib/db` (server-only, created on first use from `DATABASE_URL`), follow storage `web/lib/db/follows.ts`. `cd web && corepack pnpm db:migrate` applies migrations with `DATABASE_URL_UNPOOLED`. Steps for production and previews: [docs/RUNBOOK.md](./docs/RUNBOOK.md#website-database-migrations). Tests run the migrations on PGlite (in-process, no network).
+
+### Viewer follow API
+
+`GET /api/follows`, `POST /api/follows {"tag"}`, `DELETE /api/follows/<tag>` (`web/lib/follows/api.ts`; shapes and error codes in its header). The fid comes only from `verifyFarcasterAuth` (`web/lib/auth`). Tags pass the strict check `hashtagProblem` in `web/lib/hashtags.ts` (32 bytes including the `#`); the key is `normalizeMachineName` from `web/lib/subgraph` (ASCII case folded only, as ETS does). Every response is `Cache-Control: private, no-store`.
+
+- Limit: 100 follows per person (`MAX_FOLLOWS`), enforced by `follow_counts` and its CHECK constraint, updated in the same statement as the follow row (`web/lib/db/follows.ts`). Changing the limit needs a migration. `web/lib/db/__tests__/follows.postgres.test.ts` races follows on a real Postgres; opt-in with `TEST_POSTGRES_URL` (local throwaway database).
+- Rate limit: 60 requests per minute per fid, fixed window in the Upstash Redis (`KV_*`, `web/lib/rate-limit.ts`). Fails open: with Redis unset or failing, requests are allowed and the failure is logged by error name.
+
 ### Viewer release
 
 Merging to `main` does not put tagcaster.app live. Vercel (project `tagcaster-web`) builds a production deployment that stays unpromoted; a release promotes one deployment by SHA, with owner approval for each promotion. Steps, smoke checks and rollback: [docs/RUNBOOK.md](./docs/RUNBOOK.md#release-the-viewer-tagcasterapp). `dev.tagcaster.app` (branch `dev`) is not a release target.

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { findHashtags, normalizeMachineName, segmentCastText, type Segment } from "@/lib/hashtags";
+import {
+  findHashtags,
+  HASHTAG_PROBLEM_MESSAGES,
+  hashtagProblem,
+  isValidHashtag,
+  normalizeMachineName,
+  segmentCastText,
+  type Segment,
+} from "@/lib/hashtags";
 
 const join = (segments: Segment[]) => segments.map((s) => s.text).join("");
 const tag = (text: string, machineName: string): Segment => ({ kind: "hashtag", text, machineName });
@@ -242,5 +250,46 @@ describe("segmentCastText", () => {
     for (const text of samples) {
       expect(join(segmentCastText(text, ["a", "d", "clawcaster", "farcaster", "svizragonnasvizra"]))).toBe(text);
     }
+  });
+});
+
+describe("hashtagProblem / isValidHashtag (the strict check)", () => {
+  it("accepts hashtags the processor writes", () => {
+    for (const ok of ["#base", "#Base", "#a", "#web3", "#Âmnhạc", "#日本", "#🔥", "#a_b-c", "#a1"]) {
+      expect(hashtagProblem(ok), ok).toBeNull();
+      expect(isValidHashtag(ok)).toBe(true);
+    }
+  });
+
+  it("counts the # in the 32-byte limit", () => {
+    expect(hashtagProblem(`#${"a".repeat(31)}`)).toBeNull();
+    expect(hashtagProblem(`#${"a".repeat(32)}`)).toBe("too_long");
+    // 10 three-byte characters + # = 31 bytes; 11 = 34.
+    expect(hashtagProblem(`#${"日".repeat(10)}`)).toBeNull();
+    expect(hashtagProblem(`#${"日".repeat(11)}`)).toBe("too_long");
+  });
+
+  it("names the rule a string breaks, and strips nothing", () => {
+    expect(hashtagProblem("base")).toBe("missing_hash");
+    expect(hashtagProblem("#")).toBe("empty");
+    expect(hashtagProblem("#a#b")).toBe("extra_hash");
+    expect(hashtagProblem("##base")).toBe("extra_hash");
+    expect(hashtagProblem("#base!")).toBe("characters");
+    expect(hashtagProblem("#ba se")).toBe("characters");
+    expect(hashtagProblem("#base/x")).toBe("characters");
+    expect(hashtagProblem("#a\u200db")).toBe("joiner");
+    expect(hashtagProblem("#123")).toBe("no_letter");
+    expect(hashtagProblem("#_-1")).toBe("no_letter");
+    expect(isValidHashtag("#base!")).toBe(false);
+  });
+
+  it("has a message for every problem", () => {
+    for (const message of Object.values(HASHTAG_PROBLEM_MESSAGES)) expect(message).toMatch(/\.$/);
+    expect(HASHTAG_PROBLEM_MESSAGES.too_long).toBe("A tag can be at most 32 bytes, including the #.");
+  });
+
+  it("agrees with findHashtags on every tag it finds", () => {
+    const text = "#ok #Âmnhạc #🔥 #123 #a‍b #fine! #a#b";
+    for (const found of findHashtags(text)) expect(isValidHashtag(found.text), found.text).toBe(true);
   });
 });
