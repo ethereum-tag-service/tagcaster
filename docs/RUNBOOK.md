@@ -96,7 +96,7 @@ The viewer (`web/`) is released by promoting a deployment, chosen by commit SHA.
 
 - Each merge to `main` builds a production deployment in the Vercel project `tagcaster-web` (team `ethereum-tag-service`). It is not live: the project does not assign the custom domains to new production builds (`autoAssignCustomDomains` off since 2026-12-17).
 - tagcaster.app changes only when someone promotes a deployment. Each promotion needs owner approval.
-- `dev.tagcaster.app` is the dev Farcaster app, deployed from the `dev` branch. It is not a release target.
+- `dev.tagcaster.app` is the dev Farcaster app, deployed from the `dev` branch. It is not a release target ([Test the mini app on dev.tagcaster.app](#test-the-mini-app-on-devtagcasterapp)).
 - `VERCEL_TOKEN` comes from the operator's shell environment. Never print it.
 
 ### 1. Find the deployment for the SHA
@@ -110,7 +110,7 @@ Use `--raw`: without it the CLI prints a banner line before the JSON. Pick the r
 
 ### 2. Smoke the deployment
 
-Open the deployment's own URL. Vercel Deployment Protection is on, so it needs a browser logged in to Vercel (or a protection bypass). Check:
+Open the deployment's own URL. Vercel Authentication is off for `tagcaster-web` (since 2026-12-29, so that `dev.tagcaster.app` is public), so every deployment URL opens without a login. Check:
 
 - `/` (home) lists recent records.
 - A tag page, such as `/tag/<name>` for a tag on the home page.
@@ -135,6 +135,21 @@ Add a bd comment on the release bead with the promoted SHA and deployment id, an
 ### Roll back
 
 Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way.
+
+## Test the mini app on dev.tagcaster.app
+
+`dev.tagcaster.app` is a separate Farcaster app for testing the mini app before a release. Never test on tagcaster.app: notification permissions belong to the domain.
+
+- It serves the `dev` branch: a Vercel project domain on `tagcaster-web` tied to git branch `dev` (DNS: CNAME `dev` → `cname.vercel-dns.com` at GoDaddy).
+- It is public because Vercel Authentication is off for the project. Preview deployment URLs are public too.
+- Env vars scoped to Preview, branch `dev`: `TAGCASTER_SITE_URL=https://dev.tagcaster.app`, and (once signed) the dev `FARCASTER_ACCOUNT_ASSOCIATION_*` values and the dev Neynar `NEYNAR_CLIENT_ID`. Its manifest names the app "Tagcaster Dev".
+
+To test a branch:
+
+1. Merge it into `dev` with a merge commit (`git merge --no-ff`), then push `dev`. Never force-push `dev`. To reset `dev` to `main`, merge `main` into it.
+2. Wait for the Vercel deployment of that commit to be `READY` (step 1 of the release, without `target=production`).
+3. Open https://farcaster.xyz/~/developers/mini-apps/preview?url=https://dev.tagcaster.app/mini while logged in to Farcaster. The manifest and embed checkers are at `/~/developers/mini-apps/manifest` and `/~/developers/mini-apps/embed`.
+4. Adding the app and notifications work only once `dev.tagcaster.app` is signed (its own association, made at https://farcaster.xyz/~/developers/new).
 
 ## Balances
 
