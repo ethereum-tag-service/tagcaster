@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
-import { BackToFeed } from "@/components/site/BackToFeed";
-import styles from "./detail.module.css";
+import { SiteHeader } from "@/components/site/SiteHeader";
+import SiteNotFound from "./(site)/not-found";
 
 export const metadata: Metadata = { title: "Not found" };
 
+// Unmatched URLs render here, in the root layout only (outside the (site) layout), so this adds the site header.
+// notFound() from a site page uses app/(site)/not-found.tsx; from a mini app page, app/mini/not-found.tsx.
 export default function NotFound() {
   return (
-    <main id="main" className={styles.main}>
-      <BackToFeed className={styles.back} />
-      <h1 className={styles.message}>Page not found.</h1>
-    </main>
+    <>
+      <SiteHeader />
+      <SiteNotFound />
+    </>
   );
 }

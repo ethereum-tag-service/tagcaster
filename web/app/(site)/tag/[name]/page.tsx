@@ -13,7 +13,7 @@ import { hashtag } from "@/lib/view/format";
 import { loadFeed, loadSubgraph } from "@/lib/view/load";
 import { cursorParam, decodeSegment } from "@/lib/view/params";
 import { tagHref } from "@/lib/view/record-to-card";
-import styles from "../../detail.module.css";
+import styles from "@/app/detail.module.css";
 import { CoinBadge } from "./CoinBadge";
 import tagStyles from "./tag.module.css";
 

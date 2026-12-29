@@ -1,9 +1,8 @@
-import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
 import type { ReactNode } from "react";
-import { SiteHeader } from "@/components/site/SiteHeader";
-import { analyticsEnabled, GA_MEASUREMENT_ID, SITE_TITLE } from "@/lib/site";
+import { SiteAnalytics } from "@/components/site/SiteAnalytics";
+import { analyticsEnabled, gaConfigScript, GA_MEASUREMENT_ID, SITE_TITLE } from "@/lib/site";
 import { pageMetadata, SITE_URL } from "@/lib/site-metadata";
 import "./globals.css";
 
@@ -34,6 +33,10 @@ export const viewport: Viewport = {
   themeColor: "#ffffff",
 };
 
+/**
+ * Shared by the site pages (`app/(site)`, which add the site header) and the mini app's slim pages (`app/mini`).
+ * The testnet notice is here so both show it.
+ */
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}>
@@ -43,9 +46,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         <p className="testnet-band">Testnet. Data may be reset at any time and has no financial value.</p>
-        <SiteHeader />
         {children}
-        {analyticsEnabled() ? <Analytics /> : null}
+        {analyticsEnabled() ? <SiteAnalytics /> : null}
       </body>
     </html>
   );
@@ -54,17 +56,14 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 /**
  * GA4, production only (analyticsEnabled). Plain script tags, not next/script or @next/third-parties:
  * Search Console verifies tagcaster.app by finding this snippet in the <head> of the served HTML, and
- * those add it from JavaScript after the page loads.
+ * those add it from JavaScript after the page loads. Mini app pages load gtag.js but send nothing
+ * (gaConfigScript).
  */
 function GoogleAnalytics() {
-  const config = `window.dataLayer = window.dataLayer || [];
-function gtag(){dataLayer.push(arguments);}
-gtag('js', new Date());
-gtag('config', '${GA_MEASUREMENT_ID}');`;
   return (
     <>
       <script async src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`} />
-      <script id="ga4" dangerouslySetInnerHTML={{ __html: config }} />
+      <script id="ga4" dangerouslySetInnerHTML={{ __html: gaConfigScript() }} />
     </>
   );
 }

@@ -13,7 +13,7 @@ import { loadFeed } from "@/lib/view/load";
 import { cursorParam } from "@/lib/view/params";
 import { profileFromCards } from "@/lib/view/profile";
 import { taggerHref } from "@/lib/view/record-to-card";
-import styles from "../../detail.module.css";
+import styles from "@/app/detail.module.css";
 import own from "./tagger.module.css";
 
 // Per request: a subgraph outage cannot fail `next build`.

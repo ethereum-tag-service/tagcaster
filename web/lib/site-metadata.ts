@@ -20,12 +20,12 @@ export const SITE_URL =
 /** Path of the link-preview image for pages that are not about one tag or tagger (`app/og/route.tsx`). */
 export const SITE_IMAGE_PATH = "/og";
 
-/** Path of a tag's link-preview image (`app/tag/[name]/og/route.tsx`). */
+/** Path of a tag's link-preview image (`app/(site)/tag/[name]/og/route.tsx`). */
 export function tagImagePath(machineName: string): string {
   return `/tag/${encodeURIComponent(machineName)}/og`;
 }
 
-/** Path of a tagger's link-preview image (`app/tagger/[address]/og/route.tsx`). */
+/** Path of a tagger's link-preview image (`app/(site)/tagger/[address]/og/route.tsx`). */
 export function taggerImagePath(address: string): string {
   return `/tagger/${address}/og`;
 }
@@ -58,4 +58,20 @@ export function pageMetadata(
     openGraph: { type: "website", siteName: SITE_TITLE, title: full, description, url: path, images: [image] },
     twitter: { card: "summary_large_image", title: full, description, images: [image] },
   };
+}
+
+/** Mini app pages are never indexed (`app/mini/layout.tsx` sets this too, for its not-found and error pages). */
+export const MINI_ROBOTS: Metadata["robots"] = { index: false };
+
+/**
+ * Metadata for a mini app page: noindex, and the canonical link, Open Graph URL and preview image of the matching
+ * site page (`sitePath`), so search engines and shares point at the site.
+ */
+export function miniPageMetadata(
+  title: string,
+  sitePath: string,
+  imagePath: string = SITE_IMAGE_PATH,
+  description: string = SITE_DESCRIPTION,
+): Metadata {
+  return { ...pageMetadata(title, sitePath, imagePath, description), robots: MINI_ROBOTS };
 }

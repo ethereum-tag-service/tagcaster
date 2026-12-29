@@ -3,11 +3,12 @@
 import { useRouter } from "next/navigation";
 import { startTransition } from "react";
 import { BackToFeed } from "@/components/site/BackToFeed";
-import styles from "./detail.module.css";
+import detail from "@/app/detail.module.css";
+import { MINI_BASE } from "@/lib/site";
+import styles from "./mini.module.css";
 
-// Last resort for errors the pages do not turn into a state of their own.
-// Subgraph outages render in the page instead (see lib/view/load.ts).
-export default function ErrorPage({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+// The mini app's last resort, as app/(site)/error.tsx is the site's: slim, with a link back to the mini app's home.
+export default function MiniErrorPage({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   const router = useRouter();
   // reset() alone re-renders the failed server payload; refresh fetches a new one.
   const retry = () =>
@@ -17,8 +18,8 @@ export default function ErrorPage({ reset }: { error: Error & { digest?: string 
     });
   return (
     <main id="main" className={styles.main}>
-      <BackToFeed className={styles.back} />
-      <h1 className={styles.message}>This page couldn&apos;t load.</h1>
+      <BackToFeed className={detail.back} href={MINI_BASE} label="Top tags" />
+      <h1 className={detail.message}>This page couldn&apos;t load.</h1>
       <p>
         <button type="button" onClick={retry}>
           Try again

@@ -19,3 +19,40 @@ export const GA_MEASUREMENT_ID = "G-1EELYE4N6C";
 export function analyticsEnabled(env: string | undefined = process.env.VERCEL_ENV): boolean {
   return env === "production";
 }
+
+/** Path the mini app's slim pages live under (`app/mini`). */
+export const MINI_BASE = "/mini";
+/** `/mini` and everything under it. Kept as a regex so the inline GA snippet can use the same test. */
+const MINI_PATH_RE = /^\/mini(\/|$)/;
+
+/** True for a mini app path. Analytics skip these pages until the mini app has its own allowed list of fields. */
+export function isMiniPath(pathname: string): boolean {
+  return MINI_PATH_RE.test(pathname);
+}
+
+/**
+ * The inline GA4 snippet. gtag.js loads on every page (Search Console verifies the site by finding it in the
+ * <head>), but the page view is configured only off the mini app paths, so mini app pages send GA nothing.
+ */
+export function gaConfigScript(measurementId: string = GA_MEASUREMENT_ID): string {
+  return `window.dataLayer = window.dataLayer || [];
+function gtag(){dataLayer.push(arguments);}
+if (!${MINI_PATH_RE.toString()}.test(location.pathname)) {
+gtag('js', new Date());
+gtag('config', '${measurementId}');
+}`;
+}
+
+/**
+ * Vercel Web Analytics beforeSend: drops events from mini app pages (and any event whose URL does not parse),
+ * passes every other event through unchanged.
+ */
+export function dropMiniAppEvents<T extends { url: string }>(event: T): T | null {
+  let pathname: string;
+  try {
+    pathname = new URL(event.url).pathname;
+  } catch {
+    return null;
+  }
+  return isMiniPath(pathname) ? null : event;
+}
