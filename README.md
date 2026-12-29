@@ -149,6 +149,7 @@ Operating the live instance (start/stop, balances, failed jobs, signer rotation)
 
 - `SUBGRAPH_URL` is the GraphQL endpoint and never carries an API key. Testnet uses The Graph gateway deployment URL in `web/.env.example`; Graph Studio is a key-free fallback.
 - `SUBGRAPH_API_KEY` is required when `SUBGRAPH_URL` is `https://gateway.thegraph.com/…`. It is sent as `Authorization: Bearer <key>` to that host only, over https on the default port, and ignored for any other URL. A `SUBGRAPH_URL` on any host with a key-shaped path segment or userinfo fails config, as does a gateway URL over http or on another port.
+- Site pages are in `web/app/(site)` (a route group: URLs unchanged), with the site header. The Farcaster mini app's slim pages are in `web/app/mini`: `/mini` (top tags), `/mini/tag/<name>` and `/mini/about`, with no site header or search. Hashtag and about links stay on `/mini`; tagger links and the full feed open the site. Slim pages are `noindex`, with a canonical link to the site page. Both show the testnet notice. Analytics (GA4, Vercel) send nothing from `/mini` pages.
 - Subgraph requests refuse redirects. A refused key or a reached spending cap (the gateway answers HTTP 200 with `errors`, or 401/402/403) fails with code `upstream_auth` and is never cached; its message is fixed text naming `API key` or `billing`, with no upstream text. Error messages never contain the URL path or the key.
 
 ## Not wired yet

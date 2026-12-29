@@ -9,7 +9,7 @@ import { hashtag } from "@/lib/view/format";
 import { loadSubgraph } from "@/lib/view/load";
 import { tagHref } from "@/lib/view/record-to-card";
 import { plural } from "@/lib/view/totals";
-import detail from "../detail.module.css";
+import detail from "@/app/detail.module.css";
 import styles from "./tags.module.css";
 
 // Per request: a subgraph outage cannot fail `next build`.

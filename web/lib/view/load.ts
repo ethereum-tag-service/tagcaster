@@ -8,6 +8,7 @@ import { getCasts } from "@/lib/casts";
 import type { CastResult } from "@/lib/casts/types";
 import { etscanBase } from "@/lib/links";
 import { PAGE_SIZE, SubgraphError, type FeedPage } from "@/lib/subgraph";
+import { SITE_LINKS, type LinkScheme } from "./link-scheme";
 import { castResultFor, recordToCard } from "./record-to-card";
 import type { FeedCard, FeedView, Loaded } from "./types";
 
@@ -35,10 +36,13 @@ export const MAX_REFILL_PAGES = 3;
  * `read` is called with no argument for the page asked for. When deletions leave fewer than PAGE_SIZE cards,
  * it is called again with the next cursor, up to MAX_REFILL_PAGES times, and those cards are appended whole.
  * So a page holds up to 2 × PAGE_SIZE − 1 cards, and `nextCursor` is always the last page read's own cursor.
+ *
+ * `scheme` sets the cards' tag and tagger links (site pages by default; MINI_LINKS on mini app pages).
  */
 export async function loadFeed(
   label: string,
   read: (refillCursor?: string) => Promise<FeedPage>,
+  scheme: LinkScheme = SITE_LINKS,
 ): Promise<Loaded<FeedView>> {
   const first = await loadSubgraph(label, () => read());
   if (!first.ok) return first;
@@ -59,7 +63,7 @@ export async function loadFeed(
     // A cast Neynar reports as gone (deleted by its author) is left out of the feed. The record stays onchain.
     // A failed lookup is not a deletion: those cards stay, onchain-only.
     const shown = page.records.filter((r) => castResultFor(r, casts)?.status !== "not_found");
-    for (const r of shown) cards.push({ key: r.id, props: recordToCard(r, casts, base) });
+    for (const r of shown) cards.push({ key: r.id, props: recordToCard(r, casts, base, scheme) });
     hiddenDeleted += page.records.length - shown.length;
   };
 

@@ -1,0 +1,105 @@
+/* Mini app: a slim bar instead of the site header, and the slim home's tag list. */
+.bar {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--tc-border);
+}
+
+.wordmark {
+  font-family: var(--tc-font-display);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+  color: var(--tc-text);
+}
+
+.wordmark:hover {
+  color: var(--tc-text);
+  text-decoration: none;
+}
+
+.barLink {
+  color: var(--tc-muted);
+  padding: 10px 0;
+}
+
+.main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+
+.title {
+  margin: 0 0 12px;
+  font-family: var(--tc-font-display);
+  font-size: 28px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--tc-muted);
+}
+
+.quiet {
+  margin: 0;
+  font-size: 14px;
+  color: var(--tc-muted-strong);
+}
+
+.tags {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tags li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--tc-border-soft);
+}
+
+.tags a {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.count {
+  font-family: var(--tc-font-mono);
+  font-size: 13px;
+  color: var(--tc-muted);
+}
+
+.site {
+  display: inline-block;
+  margin-top: 20px;
+  font-size: 14px;
+}
+
+.siteTop {
+  font-size: 14px;
+}
+
+.tagTitle {
+  margin-top: 12px;
+  margin-bottom: 4px;
+  color: var(--tc-chip-text);
+  overflow-wrap: anywhere;
+}
+
+.feed {
+  margin-top: 20px;
+}

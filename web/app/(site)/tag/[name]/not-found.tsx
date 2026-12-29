@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { BackToFeed } from "@/components/site/BackToFeed";
-import styles from "../../detail.module.css";
+import styles from "@/app/detail.module.css";
 import { TagNotFoundMessage } from "./TagNotFoundMessage";
 
 export const metadata: Metadata = { title: "Tag not found" };
