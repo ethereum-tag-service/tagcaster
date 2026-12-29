@@ -116,7 +116,7 @@ Key environment variables (full list: `.env.example`):
 
 ### Viewer database
 
-`web/` has its own Postgres (Neon via the Vercel Marketplace), separate from the processor's: schema `web/db/schema.ts`, migrations `web/drizzle/` (additive only), client `web/lib/db` (server-only, created on first use from `DATABASE_URL`), follow storage `web/lib/db/follows.ts`. `cd web && corepack pnpm db:migrate` applies migrations with `DATABASE_URL_UNPOOLED`. Steps for production and previews: [docs/RUNBOOK.md](./docs/RUNBOOK.md#website-database-migrations). Tests run the migrations on PGlite (in-process, no network).
+`web/` has its own Postgres (Neon via the Vercel Marketplace), separate from the processor's. Two stores, no branching: `tagcaster-web` (Production) and `tagcaster-web-preview` (Preview: every preview deployment and dev.tagcaster.app share it; no production data). Schema `web/db/schema.ts`, migrations `web/drizzle/` (additive only), client `web/lib/db` (server-only, created on first use from `DATABASE_URL`), follow storage `web/lib/db/follows.ts`. `cd web && corepack pnpm db:migrate` applies migrations with `DATABASE_URL_UNPOOLED`. Steps for production and previews: [docs/RUNBOOK.md](./docs/RUNBOOK.md#website-database-migrations). Tests run the migrations on PGlite (in-process, no network).
 
 ### Viewer release
 

@@ -140,10 +140,17 @@ Promote the previous deployment: find its id with step 1 (or from the bead comme
 
 ### Website database migrations
 
-The viewer has its own Postgres: Neon (Vercel Marketplace, connected to `tagcaster-web` with env prefix `DATABASE`). It is not the processor's database. The app reads `DATABASE_URL` (pooled); migrations use `DATABASE_URL_UNPOOLED` (direct) only. Schema: `web/db/schema.ts`; migrations: `web/drizzle/`.
+The viewer has its own Postgres on Neon (Vercel Marketplace), not the processor's database. There are two Neon stores, both with env prefix `DATABASE`, sensitive values and branching off:
+
+| Store | Connected to the `tagcaster-web` environment | Used by |
+|-------|------|---------|
+| `tagcaster-web` | Production only | Every production deployment, promoted or not (tagcaster.app) |
+| `tagcaster-web-preview` | Preview only | All preview deployments and dev.tagcaster.app, sharing one database. It holds no production data |
+
+The app reads `DATABASE_URL` (pooled); migrations use `DATABASE_URL_UNPOOLED` (direct) only. Schema: `web/db/schema.ts`; migrations: `web/drizzle/`.
 
 - Schema change: edit `web/db/schema.ts`, then `cd web && corepack pnpm db:generate`, and commit the new `web/drizzle/` files. Additive changes only (new tables, columns, indexes; a new column is nullable or has a default). `web/lib/db/__tests__/migrations.test.ts` fails on DROP, RENAME, TRUNCATE, a column type change or SET NOT NULL.
-- Both URLs are sensitive on Vercel, so `vercel env pull` does not return them. Copy the direct (unpooled) connection string of the target Neon branch from the Neon console (Vercel → Storage → the database → Open in Neon → Connect, pooling off). Paste it at the hidden prompt, so it is not echoed or kept in shell history:
+- Both URLs are sensitive on Vercel, so `vercel env pull` does not return them. Copy the direct (unpooled) connection string of the target store from the Neon console (Vercel → Storage → the store → Open in Neon → Connect, pooling off), and note its endpoint host (`ep-…`). Paste it at the hidden prompt, so it is not echoed or kept in shell history:
 
 ```bash
 cd web
@@ -152,10 +159,16 @@ corepack pnpm db:migrate
 unset DATABASE_URL_UNPOOLED
 ```
 
-The script prints the database name and a sha256 fingerprint of the host, never the URL; check that it is the branch you meant. It applies pending migrations in a transaction and is safe to rerun (`Schema is up to date`).
+The script prints the database name and a sha256 fingerprint of the host (`Target: database … on host sha256:…`), never the URL. Check that it is the store you meant by comparing that fingerprint with the endpoint host's:
 
-- **Production** (the Neon project's production branch): the release owner runs it before smoking a deployment whose SHA adds migrations (step 1 above).
-- **Previews**: the Neon integration gives each preview deployment its own Neon branch, a copy of production at the time it is created. A preview whose branch adds migrations needs them applied to that branch: run the same command with the preview branch's direct URL. Until then the preview's follow features fail; the rest of the site does not use the database.
+```bash
+printf %s '<endpoint host>' | sha256sum | cut -c1-12
+```
+
+It applies pending migrations in a transaction and is safe to rerun (`Schema is up to date`). A failure prints the error with the host, user and password replaced by `[redacted]`.
+
+- **Production** (store `tagcaster-web`): the release owner runs it before smoking a deployment whose SHA adds migrations (step 1 above).
+- **Preview** (store `tagcaster-web-preview`): run it once per new migration, before or right after merging it to `main` or syncing it to `dev`. Previews and dev.tagcaster.app share this database, so one run covers them all. Until it runs, their follow features fail; the rest of the site does not use the database.
 
 ## Test the mini app on dev.tagcaster.app
 

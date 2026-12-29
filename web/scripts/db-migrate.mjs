@@ -46,10 +46,40 @@ async function main() {
   }
 }
 
+/** The URL's hostname, username and password, decoded and raw, longest first. */
+function secretParts(url) {
+  let parsed;
+  try {
+    parsed = new URL(url ?? "");
+  } catch {
+    return [];
+  }
+  const parts = new Set();
+  for (const raw of [parsed.hostname, parsed.username, parsed.password]) {
+    if (!raw) continue;
+    parts.add(raw);
+    try {
+      parts.add(decodeURIComponent(raw));
+    } catch {
+      // Not percent-encoded: the raw form is enough.
+    }
+  }
+  return [...parts].sort((a, b) => b.length - a.length);
+}
+
+/** Replaces each secret part of DATABASE_URL_UNPOOLED in text with [redacted]. */
+function redact(text, url = process.env.DATABASE_URL_UNPOOLED) {
+  let out = String(text);
+  for (const part of secretParts(url)) out = out.split(part).join("[redacted]");
+  return out;
+}
+
 main().catch((err) => {
-  // pg errors can carry connection details in nested fields; print name, code, message only.
+  // pg and DNS errors can name the host or user (getaddrinfo ENOTFOUND <host>).
+  // Print name, code and the redacted message per level, nothing else.
   for (let e = err, depth = 0; e && depth < 5; e = e.cause, depth++) {
-    console.error(`${depth === 0 ? "Migration failed" : "Caused by"}: ${e.name ?? "Error"}${e.code ? ` (${e.code})` : ""}: ${e.message}`);
+    const label = depth === 0 ? "Migration failed" : "Caused by";
+    console.error(`${label}: ${e.name ?? "Error"}${e.code ? ` (${e.code})` : ""}: ${redact(e.message)}`);
   }
   process.exit(1);
 });
