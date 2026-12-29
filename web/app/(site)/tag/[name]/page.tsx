@@ -6,6 +6,7 @@ import { formatUtcDate, shortAddress } from "@/components/cast-card/format";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import { NewTabLink } from "@/components/site/NewTabLink";
 import { basescanTokenUrl, etscanTagUrl, t4agTagUrl } from "@/lib/links";
+import { miniAppEmbedMetadata, tagMiniAppEmbed } from "@/lib/miniapp-embed";
 import { pageMetadata, tagImagePath } from "@/lib/site-metadata";
 import { getAllTags, getTag, getTagFeed, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
@@ -34,12 +35,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return { title: "Tag not found" };
   }
   const name = hashtag(raw.trim().replace(/^#/, ""));
-  return pageMetadata(
-    name,
-    tagHref(machineName),
-    tagImagePath(machineName),
-    `Farcaster casts tagged ${name}, recorded on the Ethereum Tag Service by Tagcaster.`,
-  );
+  return {
+    ...pageMetadata(
+      name,
+      tagHref(machineName),
+      tagImagePath(machineName),
+      `Farcaster casts tagged ${name}, recorded on the Ethereum Tag Service by Tagcaster.`,
+    ),
+    // A shared tag link in a cast: a button that opens the tag's slim page in the mini app.
+    ...miniAppEmbedMetadata(tagMiniAppEmbed(machineName, name)),
+  };
 }
 
 export default async function TagPage({ params, searchParams }: Props) {

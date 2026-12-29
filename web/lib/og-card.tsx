@@ -15,6 +15,9 @@ import { SITE_URL } from "./site-metadata";
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 
+/** The Farcaster mini app embed image: 3:2 (`lib/miniapp-embed.ts`). Same cards, same width, taller. */
+export const OG_MINIAPP_SIZE = { width: 1200, height: 800 } as const;
+
 /**
  * Caching for the card images: an hour in a browser, a day at the CDN. A
  * year-long immutable cache (the `next/og` default) would pin an old design
