@@ -30,10 +30,15 @@ export function followKey(tag: string): string {
   return tag.trim().replace(/^#/, "").replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
-/** Reads the person's follows (GET only) and says whether `machineName` is one of them. */
+/**
+ * Reads the person's follows (GET only, never a sign-in prompt on Farcaster web) and says whether `machineName` is one
+ * of them. Not signed in on Farcaster web (tagcaster-88r.51): shown as not followed, so a tap on Follow signs in and
+ * follows; the server keeps a tag already followed as followed.
+ */
 export async function loadFollowView(client: MiniApiClient, machineName: string): Promise<FollowView> {
   if (!(await client.available())) return { kind: "outside" };
   const list = await client.request<FollowList>("/api/follows");
+  if (!list.ok && list.code === "sign_in_needed") return { kind: "ready", followed: false, pending: false, display: null, message: null };
   if (!list.ok) return list.code === "outside_farcaster" ? { kind: "outside" } : { kind: "unavailable", message: list.message };
   const follows = Array.isArray(list.data?.follows) ? list.data.follows : [];
   const key = followKey(machineName);
@@ -54,11 +59,14 @@ export function settleToggle(view: FollowView, action: FollowAction, result: Api
   return { ...view, followed: action === "unfollow", pending: false, message: result.message };
 }
 
-/** Sends one follow (POST, the tag with its `#`) or unfollow (DELETE by machine name). */
+/**
+ * Sends one follow (POST, the tag with its `#`) or unfollow (DELETE by machine name). Always a tap, so on Farcaster
+ * web it may ask the person to sign in first.
+ */
 export function sendToggle(client: MiniApiClient, action: FollowAction, tag: { display: string; machineName: string }) {
   return action === "follow"
-    ? client.request("/api/follows", { method: "POST", body: { tag: `#${tag.display.replace(/^#/, "")}` } })
-    : client.request(`/api/follows/${encodeURIComponent(followKey(tag.machineName))}`, { method: "DELETE" });
+    ? client.request("/api/follows", { method: "POST", body: { tag: `#${tag.display.replace(/^#/, "")}` }, tap: true })
+    : client.request(`/api/follows/${encodeURIComponent(followKey(tag.machineName))}`, { method: "DELETE", tap: true });
 }
 
 /**

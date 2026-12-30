@@ -59,12 +59,15 @@ export function isFollowingResponse(value: unknown): value is FollowingResponse 
   );
 }
 
-/** One page of the timeline. Never throws: a malformed answer is a bad_response failure. */
+/**
+ * One page of the timeline. Never throws: a malformed answer is a bad_response failure. `tap`: the person tapped for
+ * it (the sign-in button), so on Farcaster web it may ask them to sign in; otherwise it returns sign_in_needed there.
+ */
 export async function loadFollowing(
   client: MiniApiClient,
-  options: { cursor?: string | null; tag?: string | null } = {},
+  options: { cursor?: string | null; tag?: string | null; tap?: boolean } = {},
 ): Promise<ApiResult<FollowingResponse>> {
-  const result = await client.request<unknown>(followingPath(options));
+  const result = await client.request<unknown>(followingPath(options), options.tap ? { tap: true } : undefined);
   if (!result.ok) return result;
   if (!isFollowingResponse(result.data)) {
     return { ok: false, status: result.status, code: "bad_response", message: "Something went wrong. Try again soon." };
