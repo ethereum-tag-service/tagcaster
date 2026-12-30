@@ -25,6 +25,7 @@ import MiniAboutPage from "@/app/mini/about/page";
 import MiniTagNotFound from "@/app/mini/tag/[name]/not-found";
 import { FollowingHome, NO_FOLLOWS_TITLE, OUTSIDE_COPY } from "@/app/mini/FollowingHome";
 import { INFO_LABEL, SEE_TOP_TAGS } from "@/app/mini/MiniShell";
+import following from "@/app/mini/following.module.css";
 import mini from "@/app/mini/mini.module.css";
 import { TagNotFoundView } from "@/app/mini/TagNotFound";
 import { TopTagFollow } from "@/app/mini/TopTagFollow";
@@ -235,6 +236,25 @@ describe("the home's info button: one element for every state", () => {
     await waitFor(() => expect(writes).toHaveLength(1));
     await act(async () => writes[0].respond(201, { follow: { tag: "base", display: "Base" }, added: true, firstFollow: true }));
     expect(expectOneInfoLink()).toBe(info);
+  });
+
+  it("a first follow: the kept title sits flush under the tabs (no panel padding) until the person leaves the tab", async () => {
+    expect(following.topPanel).toBeTruthy();
+    const { client, writes } = fakeClient([]);
+    render(<FollowingHome topTags={TOP_LIST} client={client} />);
+    await waitFor(() => expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy());
+    const panel = () => document.getElementById("home-panel-top")!;
+    expect(panel().className).not.toContain(following.topPanel);
+    fireEvent.click(screen.getByRole("button", { name: "Follow #Base" }));
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    expect(panel().className).not.toContain(following.topPanel);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await act(async () => writes[0].respond(201, { follow: { tag: "base", display: "Base" }, added: true, firstFollow: true }));
+    expect(panel().className).not.toContain(following.topPanel);
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    expect(screen.queryByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeNull();
+    expect(panel().className).toContain(following.topPanel);
   });
 
   it("the rows line up: the first row is pulled to the top like the tabs row, and the tabs keep 52 px for the button", () => {

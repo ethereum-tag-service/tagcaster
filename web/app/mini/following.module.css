@@ -86,6 +86,24 @@
   cursor: pointer;
 }
 
+/* A tag's pill: the label button fills it (same size as a plain chip); the chosen one adds its ×. */
+.tagChip {
+  padding: 0;
+}
+
+.tagChip .chipLabel {
+  padding: 0 16px;
+  border-radius: 999px;
+}
+
+.tagChip.chosen {
+  padding: 0 4px 0 0;
+}
+
+.tagChip.chosen .chipLabel {
+  padding: 0 8px 0 16px;
+}
+
 .unfollow {
   min-width: 40px;
   min-height: 42px;

@@ -829,6 +829,34 @@ describe("FollowingHome: list in place, focus, messages (mounted)", () => {
     expect(rowStatus("NFT").textContent).toBe("");
   });
 
+  it("choosing a pill by keyboard keeps focus on it: one element per tag, the label button stays, only the × is added", async () => {
+    const api = fakeApi([BASE, NFT], { "": feed([]), "?tag=base": feed([]), "?tag=nft": feed([]) });
+    render(<FollowingHome topTags={TOP} client={api.client} />);
+    await followingShown();
+    const row = screen.getByRole("group", { name: "Tags you follow" });
+    const base = within(row).getByRole("button", { name: "#Base" });
+    const pill = base.parentElement as HTMLElement;
+    base.focus();
+    fireEvent.click(base);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unfollow #Base" })).toBeTruthy());
+    expect(within(row).getByRole("button", { name: "#Base" })).toBe(base);
+    expect(base.parentElement).toBe(pill);
+    expect(document.activeElement).toBe(base);
+    expect(base.getAttribute("aria-pressed")).toBe("true");
+
+    // Choosing another: Base loses its × and stays the same element; NFT's label keeps focus.
+    const nft = within(row).getByRole("button", { name: "#NFT" });
+    nft.focus();
+    fireEvent.click(nft);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Unfollow #NFT" })).toBeTruthy());
+    expect(document.activeElement).toBe(nft);
+    expect(screen.queryByRole("button", { name: "Unfollow #Base" })).toBeNull();
+    expect(within(row).getByRole("button", { name: "#Base" })).toBe(base);
+    expect(base.getAttribute("aria-pressed")).toBe("false");
+    // Same wrapper for chosen and not chosen.
+    expect(nft.parentElement?.tagName).toBe(pill.tagName);
+  });
+
   it("ARIA: the Following tab controls its panel only while that panel is in the page", async () => {
     const api = fakeApi([BASE], { "": feed([]) });
     render(<FollowingHome topTags={TOP_LIST} client={api.client} />);

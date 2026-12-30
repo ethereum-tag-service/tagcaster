@@ -18,6 +18,7 @@ import { sendToggle, type FollowAction } from "@/lib/mini/follows";
 import { homeTabParam, miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
+import { ChipRow } from "./ChipRow";
 import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
@@ -413,30 +414,30 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       {view === "following" ? (
         <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
           <h1 className="sr-only">Following</h1>
-          <div className={styles.row} role="group" aria-label="Tags you follow">
+          <ChipRow className={styles.row} label="Tags you follow" chosen={filter}>
             <button ref={allRef} type="button" className={styles.chip} aria-pressed={filter === null} onClick={() => choose(null)}>
               All
             </button>
-            {shown.map((f) =>
-              f.tag === filter ? (
-                // The chosen chip carries the ×: unfollow is one tap from the tag being looked at, never from the others.
-                <span key={f.tag} className={`${styles.chip} ${styles.chosen}`}>
-                  <button type="button" className={styles.chipLabel} aria-pressed onClick={() => choose(f.tag)}>
-                    #{f.display}
-                  </button>
-                  <button type="button" className={styles.unfollow} aria-label={`Unfollow #${f.display}`}
+            {shown.map((f) => (
+              // One element per tag, chosen or not, with its label button always mounted: choosing a pill by keyboard
+              // keeps focus on it. The chosen pill adds the ×: unfollow is one tap from the tag being looked at.
+              <span key={f.tag} className={`${styles.chip} ${styles.tagChip}${f.tag === filter ? ` ${styles.chosen}` : ""}`}>
+                <button type="button" className={styles.chipLabel} aria-pressed={f.tag === filter} onClick={() => choose(f.tag)}>
+                  #{f.display}
+                </button>
+                {f.tag === filter ? (
+                  <button
+                    type="button"
+                    className={styles.unfollow}
+                    aria-label={`Unfollow #${f.display}`}
                     onClick={() => toggle({ display: f.display, machineName: f.tag }, "unfollow", "chip")}
                   >
                     <span aria-hidden="true">×</span>
                   </button>
-                </span>
-              ) : (
-                <button key={f.tag} type="button" className={styles.chip} aria-pressed={false} onClick={() => choose(f.tag)}>
-                  #{f.display}
-                </button>
-              ),
-            )}
-          </div>
+                ) : null}
+              </span>
+            ))}
+          </ChipRow>
           {/* Always rendered, so a failed unfollow is announced when its message appears. */}
           <p className={styles.message} role="status" aria-live="polite">
             {rowMessage?.text}
@@ -464,7 +465,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         role={hasFollows ? "tabpanel" : undefined}
         id="home-panel-top"
         aria-labelledby={hasFollows ? "home-tab-top" : undefined}
-        className={hasFollows ? styles.topPanel : undefined}
+        // No top padding while the kept title is under the tabs: a first follow then adds only the tabs row above the list.
+        className={hasFollows && !keepIntro ? styles.topPanel : undefined}
       >
         {hasFollows && !keepIntro ? (
           <h1 className="sr-only">Top tags</h1>
