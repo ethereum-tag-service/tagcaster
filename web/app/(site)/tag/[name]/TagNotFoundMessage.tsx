@@ -9,6 +9,6 @@ import styles from "@/app/detail.module.css";
 export function TagNotFoundMessage() {
   const name = tagFromPathname(usePathname());
   return (
-    <h1 className={styles.message}>{name ? `No Tagcaster records for ${hashtag(name)}.` : "No Tagcaster records for this tag."}</h1>
+    <h1 className={styles.message}>{name ? `No Tagcaster casts for ${hashtag(name)}.` : "No Tagcaster casts for this tag."}</h1>
   );
 }

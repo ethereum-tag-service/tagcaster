@@ -104,6 +104,8 @@ async function choose(display: string) {
 
 afterEach(() => {
   cleanup();
+  // The home keeps its place (tab, rows shown) in history.state; one window serves every test.
+  window.history.replaceState(null, "", "/");
 });
 
 describe("FollowingHome (mounted)", () => {
@@ -184,7 +186,7 @@ describe("FollowingHome (mounted)", () => {
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
     await waitFor(() => expect(screen.getByRole("heading", { name: LOAD_FAILED_TITLE })).toBeTruthy());
-    expect(screen.getByRole("alert").textContent).toContain("Couldn't load records from the ETS subgraph right now.");
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load casts right now.");
     pages[""] = feed([card("1", ["base"])]);
     fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
     await waitFor(() => expect(cardKeys()).toEqual(["You follow #Base"]));

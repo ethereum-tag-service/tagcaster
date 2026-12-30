@@ -19,6 +19,14 @@ const card: FeedCard = {
 const render = (el: React.ReactElement) => renderToStaticMarkup(el);
 
 describe("Feed", () => {
+  it("says casts, not records (owner-approved, tagcaster-88r.48); the deleted-casts notice keeps 'records'", () => {
+    expect(SUBGRAPH_ERROR_COPY).toBe("Couldn't load casts right now.");
+    expect(EMPTY_COPY).toBe("No casts yet.");
+    expect(NO_OLDER_COPY).toBe("No older casts.");
+    expect(hiddenDeletedCopy(2)).toContain("records");
+    expect(render(<FeedSkeleton />)).toContain("Loading casts…");
+  });
+
   it("renders the error state as an alert", () => {
     const html = render(<Feed feed={{ ok: false }} older={false} newestHref="/" />);
     expect(html).toContain('role="alert"');
@@ -32,9 +40,9 @@ describe("Feed", () => {
     );
     expect(
       render(
-        <Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older={false} newestHref="/" emptyCopy="No Tagcaster records for #x." />,
+        <Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older={false} newestHref="/" emptyCopy="No Tagcaster casts for #x." />,
       ),
-    ).toContain("No Tagcaster records for #x.");
+    ).toContain("No Tagcaster casts for #x.");
   });
 
   it("says there are no older records on an empty cursor page, with a link back", () => {

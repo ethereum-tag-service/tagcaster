@@ -3,9 +3,10 @@ import type { FeedView, Loaded } from "@/lib/view/types";
 import { olderHref } from "@/lib/view/params";
 import styles from "./Feed.module.css";
 
-export const SUBGRAPH_ERROR_COPY = "Couldn't load records from the ETS subgraph right now.";
-export const EMPTY_COPY = "No records yet.";
-export const NO_OLDER_COPY = "No older records.";
+// Owner-approved wording (tagcaster-88r.48): people see casts; "records" stays only where it means the onchain entry.
+export const SUBGRAPH_ERROR_COPY = "Couldn't load casts right now.";
+export const EMPTY_COPY = "No casts yet.";
+export const NO_OLDER_COPY = "No older casts.";
 
 /** Shown when records on the page are left out because their cast was deleted. */
 export function hiddenDeletedCopy(count: number): string {
@@ -72,7 +73,7 @@ export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY, buttonCl
 export function FeedSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div aria-busy="true" aria-live="polite">
-      <span className="sr-only">Loading records…</span>
+      <span className="sr-only">Loading casts…</span>
       <div className={styles.list}>
         {Array.from({ length: count }, (_, i) => (
           <CastCardSkeleton key={i} />

@@ -47,6 +47,8 @@ function rule(css: string, selector: string): string {
 
 afterEach(() => {
   cleanup();
+  // The home keeps its place (tab) in history.state; one window serves every test.
+  window.history.replaceState(null, "", "/");
 });
 
 /** The visible info links on the page now (hidden panels excluded). */
@@ -316,6 +318,60 @@ describe("the home opened with ?tab=top", () => {
       return renderToStaticMarkup(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE], { deferred: true }).client} />);
     };
     expect(html("?tab=top")).toBe(html(""));
+  });
+
+  // Back to the home reloads it on the same history entry: unmount, then mount again without touching history.
+  const backToHome = async (follows: FollowedTag[] = [BASE]) => {
+    cleanup();
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient(follows).client} />);
+    await waitFor(() => expect(screen.getByRole("tablist")).toBeTruthy());
+  };
+  const selected = () => screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")?.textContent;
+
+  it("read once: the query is dropped from the URL, other parameters kept (tagcaster-88r.44 F)", async () => {
+    open("?tab=top&x=1");
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
+    await waitFor(() => expect(selected()).toBe("Top tags"));
+    expect(window.location.pathname + window.location.search).toBe("/mini?x=1");
+  });
+
+  it("Back after choosing Following: Following, not the Top tags the query asked for (tagcaster-88r.44 F)", async () => {
+    open("?tab=top");
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
+    await waitFor(() => expect(selected()).toBe("Top tags"));
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    await backToHome();
+    expect(selected()).toBe("Following");
+  });
+
+  it("Back keeps the tab chosen here, either way; a new entry (← Home, a fresh open) starts on Following", async () => {
+    open("");
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
+    await waitFor(() => expect(selected()).toBe("Following"));
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    await backToHome();
+    expect(selected()).toBe("Top tags");
+    // Back after a `?tab=top` open with no choice since: still Top tags, from the entry, though the query is gone.
+    open("?tab=top");
+    await backToHome();
+    expect(selected()).toBe("Top tags");
+    await backToHome();
+    expect(selected()).toBe("Top tags");
+    open("");
+    await backToHome();
+    expect(selected()).toBe("Following");
+  });
+
+  it("blocked history: `?tab=top` still opens Top tags, and choosing a tab still works", async () => {
+    open("?tab=top");
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError");
+    });
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
+    await waitFor(() => expect(selected()).toBe("Top tags"));
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    expect(selected()).toBe("Following");
+    vi.restoreAllMocks();
   });
 });
 
