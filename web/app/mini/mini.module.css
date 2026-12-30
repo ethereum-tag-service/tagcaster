@@ -1,37 +1,78 @@
-/* Mini app: a slim bar instead of the site header, and the slim home's tag list. */
-.bar {
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  border-bottom: 1px solid var(--tc-border);
-}
+/* Mini app: the screens' first row (title or back link, info button), the type scale, and the slim home's tag list.
+   Mockups: screenshots/r2-* (tagcaster-88r.41). */
 
-.wordmark {
-  font-family: var(--tc-font-display);
-  font-weight: 700;
-  font-size: 20px;
-  letter-spacing: -0.01em;
-  color: var(--tc-text);
-}
-
-.wordmark:hover {
-  color: var(--tc-text);
-  text-decoration: none;
-}
-
-.barLink {
-  color: var(--tc-muted);
-  padding: 10px 0;
-}
-
+/* Every mini page's <main>. The mini app's type scale lives here, so the site keeps its own: body 16 px, and the
+   shared cast card and feed read these variables (each falls back to the site's size). */
 .main {
   max-width: 640px;
   margin: 0 auto;
   padding: 20px 16px 48px;
+  font-size: 16px;
+  --tc-card-font-size: 16px;
+  --tc-card-meta-size: 14px;
+  --tc-button-height: 48px;
+}
+
+/* A screen's first row. Pulled up into the page's top padding; the info button's 48 px target reaches into the right
+   padding so the icon sits where the mockups put it. */
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 48px;
+  margin: -12px -12px 0 0;
+}
+
+.head > h1 {
+  margin: 0;
+  min-width: 0;
+}
+
+.info {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-left: auto;
+  border-radius: 999px;
+  color: var(--tc-muted-strong);
+}
+
+.info:hover {
+  color: var(--tc-text);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* An outlined 48 px button ("See top tags", "Try again"). */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin-top: 16px;
+  padding: 0 20px;
+  border: 1px solid var(--tc-input-border);
+  border-radius: 8px;
+  background: var(--tc-card);
+  color: var(--tc-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--tc-link);
+  color: var(--tc-text);
+  text-decoration: none;
 }
 
 .title {
@@ -42,15 +83,21 @@
   letter-spacing: -0.02em;
 }
 
+/* "Page not found." and "This page couldn't load.": the page title, under the back link. */
+.pageMessage {
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+
 .note {
   margin: 0 0 12px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--tc-muted);
 }
 
 .quiet {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--tc-muted-strong);
 }
 
@@ -104,12 +151,12 @@
 .site {
   display: inline-block;
   margin-top: 20px;
-  font-size: 14px;
+  font-size: 16px;
 }
 
 .tagSubtitle {
   margin: 0;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--tc-muted);
 }
 

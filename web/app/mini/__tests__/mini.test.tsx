@@ -189,16 +189,17 @@ describe("mini app layout analytics switch", () => {
 });
 
 describe("mini app layout", () => {
-  it("has no site header or search, only links to the slim home and about", () => {
+  it("has no site header or search, and no app header: no links of its own (tagcaster-88r.42)", () => {
     const html = renderToStaticMarkup(
       <MiniLayout>
         <main id="main">page</main>
       </MiniLayout>,
     );
     expect(html).not.toContain("<header");
+    expect(html).not.toContain("<nav");
     expect(html).not.toContain("<form");
     expect(html).not.toContain("<input");
     const links = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-    expect(links).toEqual(["/mini", "/mini/about"]);
+    expect(links).toEqual([]);
   });
 });

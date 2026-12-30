@@ -7,7 +7,8 @@
   color: var(--tc-text);
   border-bottom: 1px solid var(--tc-border-soft);
   font-family: var(--tc-font-body);
-  font-size: 15px;
+  /* The mini app sets --tc-card-font-size and --tc-card-meta-size (app/mini/mini.module.css); the site keeps these. */
+  font-size: var(--tc-card-font-size, 15px);
   line-height: 1.5;
 }
 
@@ -167,7 +168,7 @@
 }
 
 .previewSite {
-  font-size: 12px;
+  font-size: var(--tc-card-meta-size, 12px);
   color: var(--tc-muted);
 }
 
@@ -203,7 +204,7 @@
 }
 
 .quoteLink {
-  font-size: 13px;
+  font-size: var(--tc-card-meta-size, 13px);
 }
 
 .unavailable {
@@ -222,7 +223,7 @@
   gap: 6px 14px;
   padding-top: 8px;
   border-top: 1px dashed var(--tc-border);
-  font-size: 13px;
+  font-size: var(--tc-card-meta-size, 13px);
 }
 
 .chips {

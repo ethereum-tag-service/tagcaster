@@ -37,6 +37,7 @@ import MiniTagNotFound from "@/app/mini/tag/[name]/not-found";
 import MiniTagPage from "@/app/mini/tag/[name]/page";
 import { SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
 import { FollowButton } from "@/app/mini/FollowButton";
+import { INFO_LABEL, MiniHead } from "@/app/mini/MiniShell";
 import { NO_CASTS_COPY } from "@/app/mini/TagNotFound";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import { MINI_LINKS } from "@/lib/view/link-scheme";
@@ -100,6 +101,20 @@ describe("slim tag page", () => {
       expect(back(tree)?.props).toMatchObject({ href: MINI_LINKS.home, label: "Home" });
     }
     expect(renderToStaticMarkup(<MiniTagNotFound />)).toContain(`href="${MINI_LINKS.home}">← Home</a>`);
+  });
+
+  it("the info button shares the back link's row, on the page and on its not-found (tagcaster-88r.42)", async () => {
+    mocks.loadSubgraph.mockResolvedValue({ ok: true, value: BASE });
+    for (const tree of [await MiniTagPage(props("base")), MiniTagNotFound()]) {
+      const head = elements(tree).find((el) => el.type === MiniHead);
+      expect(head).toBeDefined();
+      expect(head!.props.info).toBeUndefined();
+      expect(elements(head!.props.children as ReactNode).some((el) => el.type === BackToFeed)).toBe(true);
+    }
+    const html = renderToStaticMarkup(<MiniTagNotFound />);
+    const info = /<a [^>]*aria-label="([^"]*)"[^>]*>/.exec(html);
+    expect(info?.[1]).toBe(INFO_LABEL);
+    expect(info?.[0]).toContain(`href="${MINI_LINKS.about}"`);
   });
 
   it("the not-found page renders a busy state first, never 'No casts yet' before the follow list is read", () => {

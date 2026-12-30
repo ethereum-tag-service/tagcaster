@@ -1,9 +1,18 @@
-/* The slim home: the underlined tabs, the row of followed tags, each cast's "You follow" label, and the empty and
+/* The slim home: the underlined tabs with the info button, the row of followed tags, each cast's "You follow" label, and the empty and
    error states. */
-.tabs {
+/* The tabs and the info button share the first row (mini.module.css .info). */
+.tabsRow {
   display: flex;
+  align-items: center;
   margin: -20px -16px 0;
+  padding-right: 4px;
   border-bottom: 1px solid var(--tc-border);
+}
+
+.tabs {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
 }
 
 .tab {

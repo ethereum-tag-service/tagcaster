@@ -18,6 +18,7 @@ import { sendToggle, type FollowAction } from "@/lib/mini/follows";
 import { miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
+import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
@@ -25,7 +26,7 @@ export const NO_FOLLOWS_COPY = "Casts with the tags you follow will show here. S
 export const OUTSIDE_COPY = "Open Tagcaster in Farcaster to follow tags.";
 export const NO_CASTS_TITLE = "No casts yet";
 export const NO_CASTS_COPY = "New casts with the tags you follow will show here.";
-export const SEE_TOP_TAGS = "See top tags";
+export { SEE_TOP_TAGS };
 export const LOAD_FAILED_TITLE = "Casts didn't load";
 export const TRY_AGAIN = "Try again";
 
@@ -364,35 +365,44 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
 
   return (
     <HomeFollowsContext.Provider value={rowFollows}>
+      {/* The first row holds the info button: next to the tabs, the page title, or alone while checking. */}
       {hasFollows ? (
-        <div className={styles.tabs} role="tablist" aria-label="Home">
-          <button
-            type="button"
-            role="tab"
-            id="home-tab-following"
-            // Only while that panel is in the page (it is not rendered under Top tags).
-            aria-controls={view === "following" ? "home-panel-following" : undefined}
-            aria-selected={view === "following"}
-            className={styles.tab}
-            onClick={() => selectTab("following")}
-          >
-            Following
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="home-tab-top"
-            aria-controls="home-panel-top"
-            aria-selected={view === "top"}
-            className={styles.tab}
-            onClick={() => selectTab("top")}
-          >
-            Top tags
-          </button>
+        <div className={styles.tabsRow}>
+          <div className={styles.tabs} role="tablist" aria-label="Home">
+            <button
+              type="button"
+              role="tab"
+              id="home-tab-following"
+              // Only while that panel is in the page (it is not rendered under Top tags).
+              aria-controls={view === "following" ? "home-panel-following" : undefined}
+              aria-selected={view === "following"}
+              className={styles.tab}
+              onClick={() => selectTab("following")}
+            >
+              Following
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="home-tab-top"
+              aria-controls="home-panel-top"
+              aria-selected={view === "top"}
+              className={styles.tab}
+              onClick={() => selectTab("top")}
+            >
+              Top tags
+            </button>
+          </div>
+          <InfoLink />
         </div>
       ) : null}
 
-      {view === "checking" ? <FeedSkeleton count={3} /> : null}
+      {view === "checking" ? (
+        <>
+          <MiniHead />
+          <FeedSkeleton count={3} />
+        </>
+      ) : null}
 
       {view === "following" ? (
         <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
@@ -455,14 +465,20 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         ) : home.kind === "signed_in" ? (
           <>
             {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
-            <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
-              {NO_FOLLOWS_TITLE}
-            </h1>
+            {/* Under the tabs after a first follow: the tabs row has the info button then. */}
+            <MiniHead info={!hasFollows}>
+              <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
+                {NO_FOLLOWS_TITLE}
+              </h1>
+            </MiniHead>
             <p className={styles.intro}>{NO_FOLLOWS_COPY}</p>
           </>
         ) : (
           <>
-            <h1 className={mini.title}>Top tags</h1>
+            {/* While checking this panel is hidden and the checking row has the info button. */}
+            <MiniHead info={home.kind === "top"}>
+              <h1 className={mini.title}>Top tags</h1>
+            </MiniHead>
             {home.kind === "top" ? <p className={styles.intro}>{home.message ?? OUTSIDE_COPY}</p> : null}
           </>
         )}

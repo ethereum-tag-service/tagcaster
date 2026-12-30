@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Feed, FeedSkeleton } from "@/components/feed/Feed";
 import { FollowButton } from "@/app/mini/FollowButton";
+import { MiniHead } from "@/app/mini/MiniShell";
 import { BackToFeed } from "@/components/site/BackToFeed";
-import detail from "@/app/detail.module.css";
 import { miniPageMetadata, tagImagePath } from "@/lib/site-metadata";
 import { getTag, getTagFeed, normalizeMachineName } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
@@ -61,7 +61,9 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
 
   return (
     <main id="main" className={styles.main}>
-      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Home" />
+      <MiniHead>
+        <BackToFeed className={styles.back} href={MINI_LINKS.home} label="Home" />
+      </MiniHead>
       <h1 className={`${styles.title} ${styles.tagTitle}`}>{display}</h1>
       <p className={styles.tagSubtitle}>Casts tagged with {display} on Farcaster</p>
       {/* Shown on an outage too: the follow API does not depend on the subgraph. */}
