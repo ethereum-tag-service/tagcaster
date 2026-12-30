@@ -1,111 +1,113 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { NewTabLink } from "@/components/site/NewTabLink";
-import styles from "@/app/detail.module.css";
-import { etscanChannelUrl } from "@/lib/links";
-import { ETS_URL, FARCASTER_FEEDBACK_URL, FEEDBACK_EMAIL, NEW_ISSUE_URL, REPO_PUBLIC, REPO_URL } from "@/lib/site";
+import detail from "@/app/detail.module.css";
+import { ETS_URL, FARCASTER_FEEDBACK_URL, MINIAPP_URL, REPO_PUBLIC, REPO_URL } from "@/lib/site";
+import styles from "./about.module.css";
 
 /** The about page's meta description (site and mini app). */
-export const ABOUT_DESCRIPTION = "What Tagcaster does and where the viewer's data comes from.";
+export const ABOUT_DESCRIPTION = "Follow hashtags on Farcaster: how Tagcaster works and what it stores.";
 
-const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+/** "Your data", first paragraph. Owner-approved (2026-12-30, tagcaster-88r.41); the mini app and the site end differently. */
+export const YOUR_DATA_MINI =
+  "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and when you first followed one. Delete it here any time.";
+export const YOUR_DATA_SITE =
+  "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and when you first followed one. Delete it any time from the info page in the mini app.";
 
-/** The channel address from runtime env: pages that render this are dynamic. */
-function channelAddress(): string | null {
-  const raw = process.env.TAGCASTER_CHANNEL_ADDRESS?.trim();
-  return raw && ADDRESS_RE.test(raw) ? raw : null;
-}
+const STEPS = [
+  { title: "Cast with a hashtag", text: "Just write it, like you always have." },
+  { title: "We put it onchain, credited to you", text: "It's free, and there's nothing to sign." },
+  { title: "The tag's followers see your cast", text: "Even if they don't follow you." },
+] as const;
 
 /**
- * The about text, shared by the site's /about and the mini app's /mini/about. `miniApp`: the analytics section says
- * what the mini app does (no page views, one open event: lib/mini/analytics.ts).
+ * The about page, shared by the site's /about and the mini app's /mini/about (the info page). Copy and layout: bead
+ * tagcaster-88r.41, "Info page".
+ *
+ * `miniApp`: the button opens Top tags (`topTagsHref`, passed by the mini page: site components never name /mini paths,
+ * lib/__tests__/site-links-to-mini.test.ts), "Your data" ends with "Delete it here any time." followed by
+ * `deleteControl` (the delete button), and the analytics line describes the mini app's one open event
+ * (lib/mini/analytics.ts). On the site the button opens the mini app (`miniAppUrl`, the Universal Link, a plain new-tab
+ * link) and is left out while that is unknown.
+ *
+ * "Your data" says what Tagcaster's database holds per person. A change that stores more personal data (digests, a send
+ * log, share codes) updates it, with owner approval, and deletePersonData in lib/db/person.ts.
  */
-export function AboutArticle({ miniApp = false }: { miniApp?: boolean } = {}) {
-  const channel = channelAddress();
-  const channelLink = channel ? etscanChannelUrl(channel) : null;
+export function AboutArticle({
+  miniApp = false,
+  deleteControl,
+  topTagsHref,
+  miniAppUrl = MINIAPP_URL,
+}: { miniApp?: boolean; deleteControl?: ReactNode; topTagsHref?: string; miniAppUrl?: string | null } = {}) {
   return (
-    <article className={`${styles.column} ${styles.prose}`}>
-      <h1>About Tagcaster</h1>
-
-      <h2>What it does</h2>
-      <p>
-        Tagcaster reads hashtags in Farcaster casts. For each cast with hashtags, it writes the cast and its hashtags
-        (up to 5) to the Ethereum Tag Service on Base Sepolia as a tagging record. The record is attributed to the cast
-        author&apos;s wallet.
-      </p>
-      <p>
-        Tagcaster pays to record your hashtags. You only need{" "}
-        <NewTabLink href={`${ETS_URL}/faucet`}>Base Sepolia ETH</NewTabLink> if you want to send your own
-        transactions, such as minting a coin on t4.ag.
-      </p>
-
-      <h2>Where the data comes from</h2>
-      <ul>
-        <li>Tagging records, tags and taggers: the ETS subgraph.</li>
-        <li>Cast text, authors and embeds: Farcaster, through Neynar.</li>
-      </ul>
-
-      <h2>Records and casts</h2>
-      <p>
-        Tagging records are stored onchain. Casts can be deleted on Farcaster. When a cast is deleted, its record
-        stays onchain and the viewer leaves it out of its feeds. New records store a short excerpt of the cast text,
-        and the excerpt stays onchain even if the cast is deleted.
-      </p>
-
-      <h2>Analytics</h2>
+    <article className={`${detail.column} ${detail.prose} ${styles.about}`}>
+      <h1>Follow hashtags on Farcaster.</h1>
+      <p className={styles.lead}>Pick a tag, and its casts come to you, whoever wrote them.</p>
       {miniApp ? (
-        <p>
-          The mini app&apos;s pages send no page views. Each time the mini app opens, it sends Vercel Web Analytics
-          one event: whether it opened in Farcaster or a web browser, and from where in Farcaster (for example a cast
-          or a notification). It sends nothing about your Farcaster account.
-        </p>
-      ) : (
-        <p>
-          This site uses Google Analytics and Vercel Web Analytics to count visits and see which pages are read. Google
-          Analytics sets cookies; Vercel Web Analytics does not.
-        </p>
-      )}
+        topTagsHref ? (
+          <Link href={topTagsHref} className={styles.primary}>
+            Find a tag to follow
+          </Link>
+        ) : null
+      ) : miniAppUrl ? (
+        <NewTabLink href={miniAppUrl} className={styles.primary}>
+          Open in Farcaster
+        </NewTabLink>
+      ) : null}
 
-      <h2>Channel</h2>
-      {channel ? (
-        <p>
-          Tagcaster writes through its ETS channel <span className={styles.mono}>{channel}</span>
-          {channelLink ? (
-            <>
-              {" "}
-              (<NewTabLink href={channelLink}>Tagscan</NewTabLink>)
-            </>
-          ) : null}
-          .
-        </p>
-      ) : (
-        <p>Tagcaster writes through its own ETS channel.</p>
-      )}
+      <section className={styles.section} aria-labelledby="your-hashtags">
+        <h2 id="your-hashtags">Your hashtags work too</h2>
+        <ol className={styles.steps}>
+          {STEPS.map((step, i) => (
+            <li key={step.title} className={styles.step}>
+              <span className={styles.number} aria-hidden="true">
+                {i + 1}
+              </span>
+              <span>
+                <span className={styles.stepTitle}>{step.title}</span>
+                <span className={styles.stepText}>{step.text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      <h2 id="feedback">Feedback</h2>
-      <ul>
+      <section className={styles.section} aria-labelledby="why-onchain">
+        <h2 id="why-onchain">Why onchain?</h2>
+        <p>
+          So your hashtags aren&apos;t locked inside one app. They&apos;re public records that anyone can build on, made
+          with the <NewTabLink href={ETS_URL}>Ethereum Tag Service</NewTabLink>.
+        </p>
+      </section>
+
+      <section className={styles.section} aria-labelledby="your-data">
+        <h2 id="your-data">Your data</h2>
+        <p>{miniApp ? YOUR_DATA_MINI : YOUR_DATA_SITE}</p>
+        {miniApp ? deleteControl : null}
+        <p>
+          Tags on casts are public. Delete a cast and we stop showing it, but its record and a short excerpt stay
+          onchain.
+        </p>
+        {miniApp ? (
+          <p>
+            We count how often the app is opened, and from where. That count carries nothing about your Farcaster
+            account.
+          </p>
+        ) : (
+          <p>This site uses Google Analytics, which sets cookies, and Vercel Web Analytics, which doesn&apos;t.</p>
+        )}
+      </section>
+
+      <section className={styles.section} aria-label="Feedback and source">
+        <p>
+          Ideas? Bugs? <NewTabLink href={FARCASTER_FEEDBACK_URL}>Cast to @tagcaster</NewTabLink>
+        </p>
         {REPO_PUBLIC ? (
-          <li>
-            <NewTabLink href={NEW_ISSUE_URL}>Report a bug or request a feature</NewTabLink> on GitHub
-          </li>
+          <p>
+            <NewTabLink href={REPO_URL}>Source code</NewTabLink>
+          </p>
         ) : null}
-        <li>
-          <NewTabLink href={FARCASTER_FEEDBACK_URL}>Cast to @tagcaster</NewTabLink> on Farcaster
-        </li>
-        <li>
-          Email <a href={`mailto:${FEEDBACK_EMAIL}`}>{FEEDBACK_EMAIL}</a>
-        </li>
-      </ul>
-
-      <h2>Links</h2>
-      <ul>
-        <li>
-          <NewTabLink href={ETS_URL}>Ethereum Tag Service</NewTabLink>
-        </li>
-        {REPO_PUBLIC ? (
-          <li>
-            <NewTabLink href={REPO_URL}>Tagcaster source code</NewTabLink>
-          </li>
-        ) : null}
-      </ul>
+      </section>
     </article>
   );
 }

@@ -15,6 +15,12 @@ export const FARCASTER_PROFILE_URL = "https://farcaster.xyz/tagcaster";
 export const FEEDBACK_EMAIL = "feedback@tagcaster.app";
 /** Opens the Farcaster composer with "@tagcaster " filled in. */
 export const FARCASTER_FEEDBACK_URL = `https://farcaster.xyz/~/compose?text=${encodeURIComponent("@tagcaster ")}`;
+/**
+ * The mini app's Universal Link (https://miniapps.farcaster.xyz/docs/guides/urls): `https://farcaster.xyz/miniapps/
+ * <app-id>/<app-slug>`, copied from farcaster.xyz/~/developers ("Copy link to mini app"); the id has no other source.
+ * null until the owner provides it: the site's about page then shows no "Open in Farcaster" button.
+ */
+export const MINIAPP_URL: string | null = null;
 /** GA4 property "Tagcaster" (ETS account). Public: it is in every page's source. */
 export const GA_MEASUREMENT_ID = "G-1EELYE4N6C";
 /** Analytics run on the production deploy only (Vercel sets VERCEL_ENV), not on previews or local runs. */

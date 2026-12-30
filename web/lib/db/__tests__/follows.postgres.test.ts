@@ -21,7 +21,8 @@ const url = process.env.TEST_POSTGRES_URL;
 const isLocal = (u: string) => ["localhost", "127.0.0.1", "[::1]"].includes(new URL(u).hostname);
 if (url && !isLocal(url)) throw new Error("TEST_POSTGRES_URL must point at a local throwaway database");
 
-const { addFollow, deletePersonData, listFollows, removeFollow } = await import("@/lib/db/follows");
+const { addFollow, listFollows, removeFollow } = await import("@/lib/db/follows");
+const { deletePersonData } = await import("@/lib/db/person");
 const { MAX_FOLLOWS } = schema;
 const migrationsFolder = path.resolve(__dirname, "../../../drizzle");
 
