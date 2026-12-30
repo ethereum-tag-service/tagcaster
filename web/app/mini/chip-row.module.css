@@ -1,0 +1,69 @@
+/* A sideways-scrolling row of pills: edge fades on every device, arrows for a fine hovering pointer (ChipRow.tsx).
+   The pills' own look is the row class passed in (following.module.css). */
+
+.wrap {
+  position: relative;
+}
+
+.row {
+  --fade-start: 0px;
+  --fade-end: 0px;
+  /* Keyboard focus scrolls a pill clear of the arrows and fades (CHIP_ROW_EDGE). */
+  scroll-padding-inline: 48px;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent 100%);
+}
+
+.fadeStart {
+  --fade-start: 40px;
+}
+
+.fadeEnd {
+  --fade-end: 40px;
+}
+
+.arrow {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .arrow:not([hidden]) {
+    position: absolute;
+    /* Centred on the 44 px pills, below the row's 12 px top padding. */
+    top: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0 0 2px;
+    border: 1px solid var(--tc-input-border);
+    border-radius: 999px;
+    background: var(--tc-card);
+    color: var(--tc-text);
+    font: inherit;
+    font-size: 20px;
+    line-height: 1;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+    cursor: pointer;
+  }
+
+  .arrow:hover {
+    background: var(--tc-chip-bg);
+  }
+
+  /* The row bleeds 16 px past the content edge; the arrows sit 8 px in from the row's edge. */
+  .prev {
+    left: -8px;
+  }
+
+  .next {
+    right: -8px;
+  }
+}

@@ -18,6 +18,7 @@ import { sendToggle, type FollowAction } from "@/lib/mini/follows";
 import { miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
+import { ChipRow } from "./ChipRow";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
@@ -397,7 +398,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       {view === "following" ? (
         <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
           <h1 className="sr-only">Following</h1>
-          <div className={styles.row} role="group" aria-label="Tags you follow">
+          <ChipRow className={styles.row} label="Tags you follow" chosen={filter}>
             <button ref={allRef} type="button" className={styles.chip} aria-pressed={filter === null} onClick={() => choose(null)}>
               All
             </button>
@@ -420,7 +421,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
                 </button>
               ),
             )}
-          </div>
+          </ChipRow>
           {/* Always rendered, so a failed unfollow is announced when its message appears. */}
           <p className={styles.message} role="status" aria-live="polite">
             {rowMessage?.text}
