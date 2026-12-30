@@ -1,0 +1,293 @@
+/**
+ * Text for the tag cards (`lib/og-card.tsx`, `TagCard`): the cast-count chip, the Farcaster card's tagline, and
+ * the tag's size and line breaks. Pure: no fetch, no file reads, so tests can run every rule.
+ */
+
+/**
+ * The count the chip shows: rounded down to 10s under 100, to 50s under 1,000, then to 100s. Null under 10 (no
+ * chip), and for anything that is not a whole number of casts.
+ */
+export function roundedCastCount(count: number): number | null {
+  if (!Number.isSafeInteger(count) || count < 10) return null;
+  const step = count < 100 ? 10 : count < 1000 ? 50 : 100;
+  return Math.floor(count / step) * step;
+}
+
+/** "300+ casts", "1,200+ casts", or null when the chip is hidden (`roundedCastCount`). */
+export function castCountLabel(count: number | null): string | null {
+  const rounded = count === null ? null : roundedCastCount(count);
+  return rounded === null ? null : `${rounded.toLocaleString("en-US")}+ casts`;
+}
+
+/** The Farcaster card's taglines, A to F (owner-approved, tagcaster-88r.41). */
+export const TAGLINES = [
+  "Follow it, and its casts come to you.",
+  "You follow people. Now follow this.",
+  "Don't just tag it. Follow it.",
+  "The hashtag is back. Follow this one.",
+  "Your people are in here.",
+  "Go on. Follow this hashtag.",
+] as const;
+
+/** Index of E, "Your people are in here.": shown only with the count chip. */
+const TAGLINE_E = 4;
+
+/** The link preview's line. The website has no follow button, so no follow line goes there. */
+export const LINK_PREVIEW_LINE = "See what people on Farcaster are saying.";
+
+/** FNV-1a, 32-bit, over the UTF-8 bytes: the same number for the same name, in every process. */
+export function stableHash(text: string): number {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash;
+}
+
+/**
+ * The Farcaster card's tagline for a tag: picked by `stableHash(machineName)`, so a tag keeps its line across
+ * renders, caches and deployments. E needs the chip: a tag that hashes to E and has no chip gets one of the other
+ * five, picked by the same hash. Only such a tag's line changes, when its chip appears or goes.
+ */
+export function taglineFor(machineName: string, hasChip: boolean): string {
+  const hash = stableHash(machineName);
+  const index = hash % TAGLINES.length;
+  if (index !== TAGLINE_E || hasChip) return TAGLINES[index];
+  const others = TAGLINES.filter((_, i) => i !== TAGLINE_E);
+  return others[hash % others.length];
+}
+
+// ---------------------------------------------------------------------------
+// Glyph widths
+
+/** Width of one grapheme cluster in em. */
+export type AdvanceEm = (grapheme: string) => number;
+
+/** Map from code point to advance width in em, read from a TrueType file's `cmap` (format 4) and `hmtx` tables. */
+export function readAdvances(font: Uint8Array): Map<number, number> {
+  const view = new DataView(font.buffer, font.byteOffset, font.byteLength);
+  const u16 = (at: number) => view.getUint16(at);
+  const tables = new Map<string, number>();
+  for (let i = 0, n = u16(4); i < n; i++) {
+    const record = 12 + 16 * i;
+    const tag = String.fromCharCode(font[record], font[record + 1], font[record + 2], font[record + 3]);
+    tables.set(tag, view.getUint32(record + 8));
+  }
+  const head = tables.get("head");
+  const hhea = tables.get("hhea");
+  const hmtx = tables.get("hmtx");
+  const cmap = tables.get("cmap");
+  if (head === undefined || hhea === undefined || hmtx === undefined || cmap === undefined) {
+    throw new Error("Font lacks a head, hhea, hmtx or cmap table");
+  }
+  const unitsPerEm = u16(head + 18);
+  const metrics = u16(hhea + 34);
+  const advance = (glyph: number) => u16(hmtx + 4 * Math.min(glyph, metrics - 1)) / unitsPerEm;
+
+  let subtable: number | null = null;
+  for (let i = 0, n = u16(cmap + 2); i < n; i++) {
+    const record = cmap + 4 + 8 * i;
+    const platform = u16(record);
+    const encoding = u16(record + 2);
+    const at = cmap + view.getUint32(record + 4);
+    if (u16(at) === 4 && ((platform === 3 && encoding === 1) || platform === 0)) subtable = at;
+  }
+  if (subtable === null) throw new Error("Font has no Unicode BMP cmap (format 4)");
+  const segments = u16(subtable + 6) / 2;
+  const ends = subtable + 14;
+  const starts = ends + 2 * segments + 2;
+  const deltas = starts + 2 * segments;
+  const rangeOffsets = deltas + 2 * segments;
+  const widths = new Map<number, number>();
+  for (let s = 0; s < segments; s++) {
+    const start = u16(starts + 2 * s);
+    const end = u16(ends + 2 * s);
+    const delta = u16(deltas + 2 * s);
+    const rangeOffset = u16(rangeOffsets + 2 * s);
+    for (let code = start; code <= end && code !== 0xffff; code++) {
+      let glyph: number;
+      if (rangeOffset === 0) glyph = (code + delta) & 0xffff;
+      else {
+        glyph = u16(rangeOffsets + 2 * s + rangeOffset + 2 * (code - start));
+        if (glyph !== 0) glyph = (glyph + delta) & 0xffff;
+      }
+      if (glyph !== 0) widths.set(code, advance(glyph));
+    }
+  }
+  return widths;
+}
+
+const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+const EMOJI_RE = /\p{Extended_Pictographic}/u;
+
+/** Width of a full-width Japanese, Chinese or Korean character: next/og draws them from Noto Sans, 1 em each. */
+const CJK_EM = 1;
+/** Width of an emoji, drawn as an image a little wider than 1 em. */
+const EMOJI_EM = 1.2;
+/** Width of any other character the bundled fonts lack: at least the display font's widest glyph (1.014 em). */
+const OTHER_EM = 1.02;
+
+/**
+ * Grapheme widths from the display font's files, in fallback order (the first file that has a character wins, as
+ * in `fontFamily`). A cluster the files have as one character (NFC) takes that glyph's width; a base letter with
+ * combining marks takes the base's; anything else an upper bound.
+ */
+export function advanceFromTables(tables: readonly Map<number, number>[]): AdvanceEm {
+  const lookup = (code: number) => {
+    for (const table of tables) {
+      const width = table.get(code);
+      if (width !== undefined) return width;
+    }
+    return undefined;
+  };
+  return (grapheme) => {
+    const composed = grapheme.normalize("NFC");
+    const codes = [...composed].map((c) => c.codePointAt(0) ?? 0);
+    const whole = codes.length === 1 ? lookup(codes[0]) : undefined;
+    if (whole !== undefined) return whole;
+    if (CJK_RE.test(composed)) return CJK_EM * codes.length;
+    if (EMOJI_RE.test(composed)) return EMOJI_EM;
+    const base = lookup(codes[0]);
+    if (base !== undefined && codes.slice(1).every((c) => /\p{M}/u.test(String.fromCodePoint(c)))) return base;
+    return OTHER_EM * codes.length;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Line breaking
+
+const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+const isUpper = (g: string | undefined) => g !== undefined && /^\p{Lu}/u.test(g);
+const isLower = (g: string | undefined) => g !== undefined && /^\p{Ll}/u.test(g);
+const isDigit = (g: string | undefined) => g !== undefined && /^\p{Nd}/u.test(g);
+const isLetter = (g: string | undefined) => g !== undefined && /^\p{L}/u.test(g);
+const isLoose = (g: string | undefined) => g !== undefined && (CJK_RE.test(g) || EMOJI_RE.test(g));
+
+/**
+ * A tag name split into words, at the places a person would break it: after `_` or `-`; before a capital that
+ * follows a small letter or a digit ("Web3|Escrow"); before the last capital of a run of capitals that starts a
+ * word ("XML|Parser"); between letters and a number of two or more digits ("summer|2024", "2024|summer"; "Web3"
+ * stays whole); and around every Japanese, Chinese or Korean character and every emoji. Splits only between
+ * grapheme clusters, so a letter and its marks stay together. Joining the words gives the name back.
+ */
+export function splitTagWords(name: string): string[] {
+  const g = [...segmenter.segment(name)].map((s) => s.segment);
+  const words: string[] = [];
+  let word = "";
+  for (let i = 0; i < g.length; i++) {
+    const prev = g[i - 1];
+    const cur = g[i];
+    const next = g[i + 1];
+    let digitRun = 0;
+    while (isDigit(g[i + digitRun])) digitRun++;
+    const breakBefore =
+      i > 0 &&
+      (prev === "_" ||
+        prev === "-" ||
+        isLoose(prev) ||
+        isLoose(cur) ||
+        (isUpper(cur) && (isLower(prev) || isDigit(prev))) ||
+        (isUpper(cur) && isUpper(prev) && isLower(next)) ||
+        (isDigit(cur) && isLetter(prev) && digitRun >= 2) ||
+        (isLower(cur) && isDigit(prev) && isDigit(g[i - 2])));
+    if (breakBefore && word) {
+      words.push(word);
+      word = "";
+    }
+    word += cur;
+  }
+  if (word) words.push(word);
+  return words;
+}
+
+/** Where the tag goes: its box in px, and the sizes and line count allowed. */
+export type TagBox = {
+  width: number;
+  height: number;
+  /** Line height as a multiple of the font size. */
+  lineHeight: number;
+  maxLines: number;
+  minFontSize: number;
+  maxFontSize: number;
+};
+
+/** The tag as drawn: one font size, and the text of each line (`#` included on the first). */
+export type TagLayout = { fontSize: number; lines: string[] };
+
+const ELLIPSIS = "…";
+
+/**
+ * `#name` as large as fits the box, between the minimum and maximum size, on at most `maxLines` lines (fewer if
+ * the box is too short for them at that size). Tried in order, the first that fits wins:
+ *
+ * 1. Breaks only between words (`splitTagWords`), at the largest size where every line fits.
+ * 2. A word too long for a line at any allowed size (a name with no break points) is also broken between
+ *    characters, at the largest size where the lines fit.
+ * 3. At the minimum size the name is cut after the last line that fits, ending in "…".
+ */
+export function layoutTag(name: string, box: TagBox, advance: AdvanceEm): TagLayout {
+  const names = splitTagWords(name);
+  names[0] = `#${names[0] ?? ""}`;
+  const words: Word[] = names.map((text) => {
+    const graphemes = [...segmenter.segment(text)].map(({ segment }) => ({ text: segment, em: advance(segment) }));
+    return { text, em: graphemes.reduce((sum, g) => sum + g.em, 0), graphemes };
+  });
+  const linesAllowed = (size: number) => Math.min(box.maxLines, Math.floor(box.height / (size * box.lineHeight)));
+
+  for (const splitWords of [false, true]) {
+    for (let size = box.maxFontSize; size >= box.minFontSize; size--) {
+      const allowed = linesAllowed(size);
+      if (allowed < 1) continue;
+      const lines = packLines(words, box.width / size, splitWords);
+      if (lines && lines.length <= allowed) return { fontSize: size, lines: lines.map((l) => l.text) };
+    }
+  }
+
+  const size = box.minFontSize;
+  const lineEm = box.width / size;
+  const allowed = Math.max(1, linesAllowed(size));
+  const kept = (packLines(words, lineEm, true) ?? []).slice(0, allowed).map((l) => l.text);
+  // Only reached when the name needs more lines than allowed: cut the last one to make room for "…".
+  const last = [...segmenter.segment(kept[allowed - 1] ?? "")].map(({ segment }) => segment);
+  const ellipsisEm = advance(ELLIPSIS);
+  let em = last.reduce((sum, g) => sum + advance(g), 0);
+  while (last.length > 0 && em + ellipsisEm > lineEm) em -= advance(last.pop() as string);
+  kept[allowed - 1] = last.join("") + ELLIPSIS;
+  return { fontSize: size, lines: kept };
+}
+
+type Word = { text: string; em: number; graphemes: { text: string; em: number }[] };
+type Line = { text: string; em: number };
+
+/**
+ * Words into lines of at most `lineEm` em, first fit. Without `splitWords`, null when a word alone is too wide;
+ * with it, such a word is broken between grapheme clusters.
+ */
+function packLines(words: Word[], lineEm: number, splitWords: boolean): Line[] | null {
+  const lines: Line[] = [];
+  let line: Line = { text: "", em: 0 };
+  const newLine = () => {
+    if (line.text) lines.push(line);
+    line = { text: "", em: 0 };
+  };
+  for (const word of words) {
+    if (line.em + word.em <= lineEm) {
+      line = { text: line.text + word.text, em: line.em + word.em };
+      continue;
+    }
+    newLine();
+    if (word.em <= lineEm) {
+      line = { text: word.text, em: word.em };
+      continue;
+    }
+    if (!splitWords) return null;
+    for (const g of word.graphemes) {
+      if (line.text && line.em + g.em > lineEm) newLine();
+      line = { text: line.text + g.text, em: line.em + g.em };
+    }
+  }
+  newLine();
+  return lines;
+}

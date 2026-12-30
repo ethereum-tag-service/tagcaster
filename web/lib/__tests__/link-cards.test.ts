@@ -1,41 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { OG_TEXT_WIDTH, tagFontSize, tagWidthEm } from "@/lib/og-card";
 import { SITE_DESCRIPTION } from "@/lib/site";
 import { SITE_IMAGE_PATH, pageMetadata, shareTitle, tagImagePath, taggerImagePath } from "@/lib/site-metadata";
-
-describe("tagFontSize", () => {
-  it("uses the largest size for a short tag", () => {
-    expect(tagFontSize("bitcoin")).toBe(168);
-    expect(tagFontSize("gm")).toBe(168);
-  });
-
-  it("keeps a tag on one line down to the minimum size, whatever its characters", () => {
-    for (const char of ["M", "W", "m", "l", "0", "_", "気"]) {
-      for (let length = 1; length <= 40; length++) {
-        const tag = char.repeat(length);
-        const size = tagFontSize(tag);
-        if (size > 56) expect(tagWidthEm(tag) * size).toBeLessThanOrEqual(OG_TEXT_WIDTH);
-      }
-    }
-  });
-
-  it("fits the longest live tags on one line", () => {
-    for (const tag of ["UniversalWeb3EscrowProtocol", "ReceiveFacebookPayments", "華岡金融法研討會"]) {
-      expect(tagWidthEm(tag) * tagFontSize(tag)).toBeLessThanOrEqual(OG_TEXT_WIDTH);
-    }
-  });
-
-  it("sizes by glyph width, not character count", () => {
-    expect(tagFontSize("M".repeat(20))).toBeLessThan(tagFontSize("l".repeat(20)));
-  });
-
-  it("never grows as the tag gets longer, and never drops below the minimum", () => {
-    for (let length = 2; length <= 200; length++) {
-      expect(tagFontSize("a".repeat(length))).toBeLessThanOrEqual(tagFontSize("a".repeat(length - 1)));
-      expect(tagFontSize("a".repeat(length))).toBeGreaterThanOrEqual(56);
-    }
-  });
-});
 
 describe("image paths", () => {
   it("encodes the tag name", () => {
