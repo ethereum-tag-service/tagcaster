@@ -97,7 +97,7 @@ describe("about text", () => {
     "made with the | Ethereum Tag Service | ↗ | .";
   const STORES =
     "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and " +
-    "when you first followed one.";
+    "when you first followed one. On the web, it also keeps you signed in for 30 days.";
   const PUBLIC_TAGS =
     "Tags on casts are public. Delete a cast and we stop showing it, but its record and a short excerpt stay onchain.";
 

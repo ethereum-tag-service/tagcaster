@@ -1,7 +1,8 @@
 import "server-only";
 
 import { MAX_FOLLOWS } from "@/db/schema";
-import { verifyFarcasterAuth, type AuthResult } from "@/lib/auth";
+import type { AuthResult } from "@/lib/auth";
+import { verifyPersonAuth } from "@/lib/auth/session";
 import { getDb, type Db } from "@/lib/db";
 import { listFollows } from "@/lib/db/follows";
 import { NO_STORE, parseTag } from "@/lib/follows/api";
@@ -18,8 +19,8 @@ import type { FeedView, Loaded } from "@/lib/view/types";
 //   GET /api/following[?cursor=<c>][&tag=<machine name>]
 //     → 200 { follows: [{ tag, display }], count, limit, tag, feed: { cards, nextCursor, hiddenDeleted } | null }
 //
-// The fid comes only from verifyFarcasterAuth; the tag list is read from the database on every request, never from
-// the client. `tag` narrows the page to one followed tag (a tag not followed gives an empty page). `feed` is null when
+// The fid comes only from verifyPersonAuth (a session token or a Quick Auth JWT, lib/auth/session.ts); the tag list is
+// read from the database on every request, never from the client. `tag` narrows the page to one followed tag (a tag not followed gives an empty page). `feed` is null when
 // the ETS subgraph could not be read; the follow list is still given. With no follows the feed is empty and the
 // subgraph is not asked.
 //
@@ -151,13 +152,13 @@ export const readFollowingFeed: FollowingFeedReader = (machineNames, cursor) =>
 let defaultHandler: ((request: Request) => Promise<Response>) | undefined;
 
 /**
- * What the route calls: Quick Auth, the Neon database, the Upstash limiter, the subgraph. Any throw (building the
- * handler included) is a 503 with `Cache-Control: private, no-store`.
+ * What the route calls: a session or Quick Auth, the Neon database, the Upstash limiter, the subgraph. Any throw
+ * (building the handler included) is a 503 with `Cache-Control: private, no-store`.
  */
 export function handleFollowingRequest(request: Request): Promise<Response> {
   return guarded(() => {
     defaultHandler ??= createFollowingHandler({
-      verify: (r) => verifyFarcasterAuth(r),
+      verify: (r) => verifyPersonAuth(r, { db: getDb }),
       db: getDb,
       limiter: fixedWindowLimiter({
         name: "following",

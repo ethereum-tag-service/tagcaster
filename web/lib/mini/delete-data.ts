@@ -9,9 +9,13 @@ export const DELETE_DATA_PATH = "/api/me/data";
 /** The response of DELETE /api/me/data (lib/person/api.ts). */
 export type DeletedCounts = { follows: number; events: number };
 
-/** One DELETE of everything stored for the signed-in person. */
+/**
+ * One DELETE of everything stored for the signed-in person, sign-in sessions included. A tap (the confirm button): may
+ * ask for sign-in on web. `endsSessions`: the client makes no session from it and forgets the stored one once it
+ * succeeded (lib/mini/api-client.ts).
+ */
 export function deleteMyData(client: MiniApiClient): Promise<ApiResult<{ deleted: DeletedCounts }>> {
-  return client.request<{ deleted: DeletedCounts }>(DELETE_DATA_PATH, { method: "DELETE" });
+  return client.request<{ deleted: DeletedCounts }>(DELETE_DATA_PATH, { method: "DELETE", tap: true, endsSessions: true });
 }
 
 export const DELETED_COPY = "Done. You follow no tags, and your data is deleted.";

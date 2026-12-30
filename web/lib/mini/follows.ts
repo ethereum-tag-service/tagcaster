@@ -17,8 +17,12 @@ export type FollowView =
   | { kind: "outside" }
   /** The follow list could not be read. */
   | { kind: "unavailable"; message: string }
-  /** `display`: the tag as first followed, when followed. `message`: the last failure, until the next click. */
-  | { kind: "ready"; followed: boolean; pending: boolean; display: string | null; message: string | null };
+  /**
+   * `display`: the tag as first followed, when followed. `message`: the last failure, until the next click.
+   * `signedOut`: Farcaster web, not signed in, so the list was not read (shown as not followed); after a tap
+   * (loadFollowView's `tap`), also a read that failed, so the sign-in button can try again.
+   */
+  | { kind: "ready"; followed: boolean; pending: boolean; display: string | null; message: string | null; signedOut?: boolean };
 
 export type FollowAction = "follow" | "unfollow";
 
@@ -30,10 +34,26 @@ export function followKey(tag: string): string {
   return tag.trim().replace(/^#/, "").replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
-/** Reads the person's follows (GET only) and says whether `machineName` is one of them. */
-export async function loadFollowView(client: MiniApiClient, machineName: string): Promise<FollowView> {
+/**
+ * Reads the person's follows (GET only) and says whether `machineName` is one of them. Not signed in on Farcaster web
+ * (tagcaster-88r.51): no sign-in prompt; shown as not followed (`signedOut`), so a tap on Follow signs in and follows;
+ * the server keeps a tag already followed as followed. A stored session (tagcaster-88r.52) reads the list as signed in.
+ *
+ * `tap`: the person tapped a sign-in button for this read, so on Farcaster web it may ask them to sign in. A sign-in
+ * that did not finish, or a list that could not be read after it, is still `signedOut`, with the failure's message.
+ */
+export async function loadFollowView(client: MiniApiClient, machineName: string, { tap = false }: { tap?: boolean } = {}): Promise<FollowView> {
   if (!(await client.available())) return { kind: "outside" };
-  const list = await client.request<FollowList>("/api/follows");
+  const list = tap ? await client.request<FollowList>("/api/follows", { tap: true }) : await client.request<FollowList>("/api/follows");
+  if (!list.ok && list.code === "sign_in_needed") {
+    return { kind: "ready", followed: false, pending: false, display: null, message: null, signedOut: true };
+  }
+  // After a tap, any failure (the sign-in, or reading the list: 503, 429, timeout, network) keeps the sign-in button
+  // with the failure's message, so the same button tries again (with the session or the JWT now held: no second
+  // prompt). Without a tap, a failure is `unavailable` as before.
+  if (!list.ok && tap && list.code !== "outside_farcaster") {
+    return { kind: "ready", followed: false, pending: false, display: null, message: list.message, signedOut: true };
+  }
   if (!list.ok) return list.code === "outside_farcaster" ? { kind: "outside" } : { kind: "unavailable", message: list.message };
   const follows = Array.isArray(list.data?.follows) ? list.data.follows : [];
   const key = followKey(machineName);
@@ -54,11 +74,14 @@ export function settleToggle(view: FollowView, action: FollowAction, result: Api
   return { ...view, followed: action === "unfollow", pending: false, message: result.message };
 }
 
-/** Sends one follow (POST, the tag with its `#`) or unfollow (DELETE by machine name). */
+/**
+ * Sends one follow (POST, the tag with its `#`) or unfollow (DELETE by machine name). Always a tap, so on Farcaster
+ * web it may ask the person to sign in first.
+ */
 export function sendToggle(client: MiniApiClient, action: FollowAction, tag: { display: string; machineName: string }) {
   return action === "follow"
-    ? client.request("/api/follows", { method: "POST", body: { tag: `#${tag.display.replace(/^#/, "")}` } })
-    : client.request(`/api/follows/${encodeURIComponent(followKey(tag.machineName))}`, { method: "DELETE" });
+    ? client.request("/api/follows", { method: "POST", body: { tag: `#${tag.display.replace(/^#/, "")}` }, tap: true })
+    : client.request(`/api/follows/${encodeURIComponent(followKey(tag.machineName))}`, { method: "DELETE", tap: true });
 }
 
 /**

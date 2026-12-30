@@ -20,14 +20,14 @@ import { homeTabParam, miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
 import { ChipRow } from "./ChipRow";
-import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
+import { InfoLink, MiniHead, SEE_TOP_TAGS, SIGN_IN_COPY } from "./MiniShell";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
 export const OUTSIDE_COPY = "Open Tagcaster in Farcaster to follow tags.";
 export const NO_CASTS_TITLE = "No casts yet";
 export const NO_CASTS_COPY = "New casts with the tags you follow will show here.";
-export { SEE_TOP_TAGS };
+export { SEE_TOP_TAGS, SIGN_IN_COPY };
 export const LOAD_FAILED_TITLE = "Casts didn't load";
 export const TRY_AGAIN = "Try again";
 
@@ -56,13 +56,22 @@ type Home =
   | { kind: "checking" }
   /** Top tags only: outside Farcaster, or the follow list could not be read (`message`). */
   | { kind: "top"; message: string | null }
+  /** Farcaster web, not signed in (tagcaster-88r.51): "Follow a tag", the sign-in button, the top tags with Follow. */
+  | { kind: "signed_out" }
   /** Inside Farcaster with the follow list read. With no follows the top tags show, under "Follow a tag". */
   | { kind: "signed_in" };
+
+/**
+ * `signIn`: the sign-in ended on Farcaster web and a page needs it; a tap on the button signs in. `signIn` is its
+ * last failure; `busy` while the sign-in it started is out (the button stays, so focus and its live region stay).
+ */
+type More = "idle" | "loading" | { error: string } | { signIn: string | null; busy?: boolean };
 
 type Timeline =
   | { kind: "loading" }
   | { kind: "error"; message: string }
-  | { kind: "ready"; feed: Feed; more: "idle" | "loading" | { error: string } };
+  | { kind: "sign_in"; message: string | null; busy?: boolean }
+  | { kind: "ready"; feed: Feed; more: More };
 
 /**
  * The slim home. Inside Farcaster with at least one follow it opens on the Following tab: one timeline across the
@@ -97,6 +106,20 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   // After a first follow from the no-follows home, its title stays under the tabs until the person leaves the Top
   // tags tab, so the list only moves down (by the tabs) and the scroll can make up for it.
   const [keepIntro, setKeepIntro] = useState(false);
+  // The signed-out home's sign-in button (Farcaster web): a sign-in it started is out, and its last failure.
+  const [signingIn, setSigningIn] = useState(false);
+  const signingInRef = useRef(false);
+  const [signInMessage, setSignInMessage] = useState<string | null>(null);
+  const signInRef = useRef<HTMLButtonElement>(null);
+  // Where focus goes once a sign-in from a sign-in button has shown what it was for (the button is gone then).
+  const focusTab = useRef(false);
+  // A Follow was tapped on the signed-out home: when the sign-in lands, the person stays on the list with that row
+  // in place (Top tags, the title kept), whatever answers first and whether the follow worked.
+  const followedSignedOut = useRef(false);
+  const homeRef = useRef<Home>(home);
+  useEffect(() => {
+    homeRef.current = home;
+  }, [home]);
   // Height kept above the Top tags list when the list moved up by more than the page could scroll (near the top of
   // the page). Taken back when the list next moves down; cleared when the person changes tabs.
   const [reserve, setReserve] = useState(0);
@@ -152,13 +175,23 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     );
   }, []);
 
+  // `tap`: from the timeline's sign-in button. Without it, a sign-in that ended on Farcaster web shows that button
+  // instead of asking (tagcaster-88r.51).
   const loadNewest = useCallback(
-    (tag: string | null) => {
+    (tag: string | null, tap = false) => {
+      // From the timeline's sign-in button: it stays (busy) while the sign-in is out, not swapped for the skeleton.
+      const fromButton = tap && timelineRef.current.kind === "sign_in";
+      if (fromButton && (timelineRef.current as { busy?: boolean }).busy) return;
       const n = ++load.current;
-      setTimeline({ kind: "loading" });
-      void loadFollowing(client, { tag }).then((result) => {
+      setTimeline(fromButton ? { kind: "sign_in", message: null, busy: true } : { kind: "loading" });
+      void loadFollowing(client, { tag, tap }).then((result) => {
         if (n !== load.current) return;
-        if (result.ok) applyFirst(result.data);
+        if (result.ok) {
+          // The button had focus and goes: the Following tab takes it.
+          if (fromButton && document.activeElement?.closest("[data-timeline-sign-in]")) focusTab.current = true;
+          applyFirst(result.data);
+        } else if (result.code === "sign_in_needed") setTimeline({ kind: "sign_in", message: null });
+        else if (tap && result.code === "sign_in_failed") setTimeline({ kind: "sign_in", message: result.message });
         else setTimeline({ kind: "error", message: result.message });
       });
     },
@@ -187,6 +220,11 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       if (cancelled) return;
       const result = await loadFollowing(client);
       if (cancelled || n !== load.current) return;
+      // Farcaster web without a token in memory: nothing asks; the person signs in with a tap.
+      if (!result.ok && result.code === "sign_in_needed") {
+        setHome({ kind: "signed_out" });
+        return;
+      }
       if (!result.ok) {
         setHome(result.code === "outside_farcaster" ? { kind: "top", message: null } : { kind: "top", message: result.message });
         return;
@@ -202,16 +240,28 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     };
   }, [client, applyFirst]);
 
-  const loadOlder = () => {
+  // `tap`: from the sign-in button that replaces "Load older casts" when the sign-in ended on Farcaster web.
+  const loadOlder = (tap = false) => {
     if (timeline.kind !== "ready" || timeline.more === "loading" || !timeline.feed.nextCursor) return;
+    const more = timeline.more;
+    const fromButton = tap && typeof more === "object" && "signIn" in more;
+    if (fromButton && more.busy) return;
     const n = load.current;
     const cursor = timeline.feed.nextCursor;
-    setTimeline({ ...timeline, more: "loading" });
-    void loadFollowing(client, { cursor, tag: filter }).then((result) => {
+    // From the sign-in button: it stays (busy), with its live region, while the sign-in is out. On success the same
+    // button becomes "Load older casts" again, so focus stays on it.
+    setTimeline({ ...timeline, more: fromButton ? { signIn: null, busy: true } : "loading" });
+    void loadFollowing(client, { cursor, tag: filter, tap }).then((result) => {
       if (n !== load.current) return;
       setNow(Date.now());
+      // The last page came: the button goes, so the Following tab takes its focus.
+      if (fromButton && result.ok && result.data.feed && !result.data.feed.nextCursor && document.activeElement?.closest("[data-more-sign-in]")) {
+        focusTab.current = true;
+      }
       setTimeline((current) => {
         if (current.kind !== "ready") return current;
+        if (!result.ok && result.code === "sign_in_needed") return { ...current, more: { signIn: null } };
+        if (!result.ok && tap && result.code === "sign_in_failed") return { ...current, more: { signIn: result.message } };
         if (!result.ok) return { ...current, more: { error: result.message } };
         if (!result.data.feed) return { ...current, more: { error: SUBGRAPH_ERROR_COPY } };
         // Only tags unfollowed here are removed: a tag followed elsewhere since keeps its casts, as the cursor moves on.
@@ -246,6 +296,58 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     if (next === "following") setKeepIntro(false);
   };
 
+  /**
+   * The signed-out home's "Sign in to see your tags" (Farcaster web). Reads the follow list with a tap, so Farcaster
+   * may ask; then shows what a signed-in person sees: Following with follows, else the no-follows home in place.
+   * Failed, declined or timed out: the message under the button, and nothing asks again until the next tap. Taps
+   * while it is out are ignored (the client shares one sign-in with any Follow tapped meanwhile).
+   */
+  const signIn = () => {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
+    setSigningIn(true);
+    setSignInMessage(null);
+    // Only a Follow still out keeps the person on the list; one that failed earlier (declined) no longer counts.
+    followedSignedOut.current = pendingRef.current.size > 0;
+    const n = ++load.current;
+    void loadFollowing(client, { tap: true }).then((result) => {
+      signingInRef.current = false;
+      setSigningIn(false);
+      // Superseded (a follow tapped meanwhile signed in and reloaded): that answer stands.
+      if (n !== load.current) return;
+      if (!result.ok) {
+        setSignInMessage(result.message);
+        return;
+      }
+      enterSignedIn(result.data);
+    });
+  };
+
+  /**
+   * The signed-in home from a follow list read after a sign-in on Farcaster web. From the sign-in button alone:
+   * Following with follows (focus on its tab if the button had it), else the no-follows home (focus on the title).
+   * After a Follow tapped on the signed-out home (answered or not, worked or not): Top tags as that tap set it, the
+   * title kept and the list in place, as after a first follow.
+   */
+  const enterSignedIn = (data: FollowingResponse) => {
+    const hadFocus = !!signInRef.current && document.activeElement === signInRef.current;
+    listTop.current = listPosition();
+    applyFirst(data);
+    if (followedSignedOut.current) {
+      if (hadFocus) focusTitle.current = true;
+    } else {
+      const any = data.follows.some((f) => !unfollowed.current.has(f.tag)) || followedHere.current.size > 0;
+      setTab(any ? "following" : "top");
+      if (any) writeHomePlace({ tab: "following" });
+      setKeepIntro(false);
+      if (hadFocus) {
+        if (any) focusTab.current = true;
+        else focusTitle.current = true;
+      }
+    }
+    setHome({ kind: "signed_in" });
+  };
+
   const setPendingFor = (tag: string, value: Pending | null) => {
     const next = new Map(pendingRef.current);
     if (value) next.set(tag, value);
@@ -274,6 +376,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     setTagMessage(key, null);
     // Keep the Top tags list where it is if this adds or removes the tabs above it.
     listTop.current = listPosition();
+    if (action === "follow" && homeRef.current.kind === "signed_out") followedSignedOut.current = true;
     // A first follow from the no-follows home: the tabs appear with Top tags chosen (so the person can follow more),
     // above the title, which stays.
     if (action === "follow" && !hasFollows) {
@@ -297,6 +400,17 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           setFilter(null);
           if (followsRef.current.length > 0) loadNewest(null);
         }
+        // Signed out on Farcaster web, the tap may have signed in before the follow failed (the limit, the network):
+        // with a token now held, the list loads without asking and the signed-in home shows, the message kept by the
+        // row. Not when the sign-in itself failed: nothing was signed in, and a sign-in from the button that shares it
+        // keeps its own answer (its message, or a late approval within its own time).
+        if (homeRef.current.kind === "signed_out" && result.code !== "sign_in_failed") {
+          const n = ++load.current;
+          void loadFollowing(client).then((list) => {
+            if (n !== load.current || !list.ok || homeRef.current.kind !== "signed_out") return;
+            enterSignedIn(list.data);
+          });
+        }
         return;
       }
       if (action === "follow") {
@@ -306,6 +420,11 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         const next = followsRef.current.some((f) => f.tag === key) ? followsRef.current : [...followsRef.current, added];
         followsRef.current = next;
         setFollows(next);
+        // A follow from the signed-out home (Farcaster web) signed in on the way: the signed-in home from here on,
+        // as after a first follow (the tabs come with Top tags chosen; the list stays where it is).
+        // The sign-in button goes with it: if it had focus (tapped while this sign-in was out), the kept title takes it.
+        if (signInRef.current && document.activeElement === signInRef.current) focusTitle.current = true;
+        setHome((current) => (current.kind === "signed_out" ? { kind: "signed_in" } : current));
         // The new tag's casts: the newest page again, with the filter as it is now.
         loadNewest(filterRef.current);
         return;
@@ -357,12 +476,21 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   const chosen = filter === null ? null : (shown.find((f) => f.tag === filter) ?? null);
 
   const rowFollows: HomeFollows = {
-    ready: home.kind === "signed_in",
+    // Signed out on Farcaster web the rows show Follow too: a tap signs in, then follows.
+    ready: home.kind === "signed_in" || home.kind === "signed_out",
     isFollowed,
     isPending: (tag) => pending.has(tag),
     messageFor: (tag) => tagMessages.get(tag) ?? null,
     toggle: (tag) => toggle(tag, isFollowed(tag.machineName) ? "unfollow" : "follow", "row"),
   };
+
+  // A sign-in button that had focus is gone (the home's, or the timeline's once its page came): the Following tab.
+  useLayoutEffect(() => {
+    if (!focusTab.current) return;
+    focusTab.current = false;
+    // No scroll: the paging button sat at the bottom of the timeline; the page stays where it is.
+    document.getElementById("home-tab-following")?.focus({ preventScroll: true });
+  }, [home, timeline]);
 
   // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, keep the list,
   // and so the row the person tapped, where it was on screen. Down: take back reserved height first, then scroll; if
@@ -407,7 +535,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       if (scrolled < 0) window.scrollBy(0, scrolled);
       if (scrolled > moved) setReserve(reserve + (scrolled - moved));
     }
-  }, [pending, reserve, tail]);
+    // `home`: a sign-in from the button takes the button away above the list (listTop is set just before).
+  }, [pending, reserve, tail, home]);
 
   return (
     <HomeFollowsContext.Provider value={rowFollows}>
@@ -495,8 +624,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
               timeline={timeline}
               follows={follows}
               now={now}
-              onOlder={loadOlder}
-              onRetry={() => loadNewest(filterRef.current)}
+              onOlder={(tap) => loadOlder(tap)}
+              onRetry={(tap) => loadNewest(filterRef.current, tap)}
               onSeeTopTags={() => selectTab("top")}
             />
           </div>
@@ -514,16 +643,34 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       >
         {hasFollows && !keepIntro ? (
           <h1 className="sr-only">Top tags</h1>
-        ) : home.kind === "signed_in" ? (
+        ) : home.kind === "signed_in" || home.kind === "signed_out" ? (
           <>
             {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
             {/* The first row, or under the tabs after a first follow. */}
-            {/* The gap above the search field is on this row, the same element before and after a first follow. */}
+            {/* The gap above the search field is on this row, the same element before and after a first follow, and
+                signed out or in (Farcaster web). */}
             <MiniHead info={false} top={!hasFollows} className={mini.headGap}>
               <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
                 {NO_FOLLOWS_TITLE}
               </h1>
             </MiniHead>
+            {home.kind === "signed_out" ? (
+              <div className={mini.signIn}>
+                <button
+                  ref={signInRef}
+                  type="button"
+                  className={mini.signInButton}
+                  aria-busy={signingIn || undefined}
+                  onClick={signIn}
+                >
+                  {SIGN_IN_COPY}
+                </button>
+                {/* Always rendered, so a failed sign-in is announced when its message appears. */}
+                <p className={mini.signInMessage} role="status" aria-live="polite">
+                  {signInMessage}
+                </p>
+              </div>
+            ) : null}
           </>
         ) : (
           <>
@@ -553,17 +700,40 @@ function TimelineView({
   timeline: Timeline;
   follows: FollowedTag[];
   now: number;
-  onOlder: () => void;
-  onRetry: () => void;
+  /** `tap`: from a sign-in button, so Farcaster web may ask for sign-in. */
+  onOlder: (tap: boolean) => void;
+  onRetry: (tap: boolean) => void;
   onSeeTopTags: () => void;
 }) {
   if (timeline.kind === "loading") return <FeedSkeleton count={3} />;
+  if (timeline.kind === "sign_in") {
+    // The sign-in ended on Farcaster web (tagcaster-88r.51): nothing asks until this tap. The button and its live
+    // region stay while the sign-in is out (busy), so focus stays and a failure is announced where it was tapped.
+    return (
+      <div className={styles.state}>
+        <button
+          type="button"
+          data-timeline-sign-in=""
+          className={`${feedStyles.button} ${mini.feedButton}`}
+          aria-busy={timeline.busy || undefined}
+          onClick={() => {
+            if (!timeline.busy) onRetry(true);
+          }}
+        >
+          {SIGN_IN_COPY}
+        </button>
+        <p className={styles.stateText} role="status" aria-live="polite">
+          {timeline.message}
+        </p>
+      </div>
+    );
+  }
   if (timeline.kind === "error") {
     return (
       <div className={styles.state} role="alert">
         <h2 className={styles.stateTitle}>{LOAD_FAILED_TITLE}</h2>
         <p className={styles.stateText}>{timeline.message}</p>
-        <button type="button" className={`${feedStyles.button} ${mini.feedButton}`} onClick={onRetry}>
+        <button type="button" className={`${feedStyles.button} ${mini.feedButton}`} onClick={() => onRetry(false)}>
           {TRY_AGAIN}
         </button>
       </div>
@@ -608,20 +778,36 @@ function TimelineView({
       {cards.length > 0 && hidden ? <p className={feedStyles.note}>{hidden}</p> : null}
       {nextCursor ? (
         <div className={feedStyles.more}>
-          <button
-            type="button"
-            className={`${feedStyles.button} ${mini.feedButton}`}
-            onClick={onOlder}
-            disabled={more === "loading"}
-            aria-busy={more === "loading" || undefined}
-          >
-            {more === "loading" ? "Loading…" : "Load older casts"}
-          </button>
+          {typeof more === "object" && "signIn" in more ? (
+            // The sign-in ended on Farcaster web: paging does not ask; this tap does. Busy (not disabled, which would
+            // drop focus) while the sign-in is out; on success this same button becomes "Load older casts".
+            <button
+              type="button"
+              data-more-sign-in=""
+              className={`${feedStyles.button} ${mini.feedButton}`}
+              aria-busy={more.busy || undefined}
+              onClick={() => {
+                if (!more.busy) onOlder(true);
+              }}
+            >
+              {SIGN_IN_COPY}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`${feedStyles.button} ${mini.feedButton}`}
+              onClick={() => onOlder(false)}
+              disabled={more === "loading"}
+              aria-busy={more === "loading" || undefined}
+            >
+              {more === "loading" ? "Loading…" : "Load older casts"}
+            </button>
+          )}
         </div>
       ) : null}
       {typeof more === "object" ? (
-        <p className={feedStyles.note} role="alert">
-          {more.error}
+        <p className={feedStyles.note} role={"signIn" in more ? "status" : "alert"}>
+          {"signIn" in more ? more.signIn : more.error}
         </p>
       ) : null}
     </>

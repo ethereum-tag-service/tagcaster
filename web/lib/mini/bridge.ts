@@ -86,6 +86,39 @@ export function handleMiniClick(event: ClickLike, sdk: MiniSdk, origin: string):
   return action;
 }
 
+/**
+ * Farcaster web (a browser tab on farcaster.xyz) rather than a mobile client, for a page already confirmed inside a
+ * client: the context's client.platformType when it says "web" or "mobile"; when it is missing, an iframe without a
+ * React Native webview is web. The context is untrusted: this chooses only when sign-in may be asked for
+ * (lib/mini/api-client.ts), never who the person is.
+ */
+export function hostIsWeb(context: unknown, reactNative: boolean): boolean {
+  let platform: unknown;
+  try {
+    platform = (context as { client?: { platformType?: unknown } } | null | undefined)?.client?.platformType;
+  } catch {
+    platform = undefined;
+  }
+  if (platform === "web") return true;
+  if (platform === "mobile") return false;
+  return !reactNative;
+}
+
+/**
+ * The Farcaster ID the client says is signed in (context.user.fid), or undefined. Untrusted: lib/mini/api-client.ts
+ * uses it only to refuse a stored session for another account (tagcaster-88r.52), never as proof of who the person
+ * is, and never sends it.
+ */
+export function contextFid(context: unknown): number | undefined {
+  let fid: unknown;
+  try {
+    fid = (context as { user?: { fid?: unknown } } | null | undefined)?.user?.fid;
+  } catch {
+    fid = undefined;
+  }
+  return typeof fid === "number" && Number.isSafeInteger(fid) && fid > 0 ? fid : undefined;
+}
+
 const MAX_INSET_PX = 200;
 
 /** Insets as CSS padding, each a finite number clamped to 0–200 px; null when the client sent none. */

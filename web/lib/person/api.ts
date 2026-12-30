@@ -1,6 +1,7 @@
 import "server-only";
 
-import { verifyFarcasterAuth, type AuthResult } from "@/lib/auth";
+import type { AuthResult } from "@/lib/auth";
+import { verifyPersonAuth } from "@/lib/auth/session";
 import { getDb, type Db } from "@/lib/db";
 import { deletePersonData } from "@/lib/db/person";
 import { fixedWindowLimiter, upstashWindowCounter, type RateLimiter } from "@/lib/rate-limit";
@@ -12,9 +13,10 @@ import { fixedWindowLimiter, upstashWindowCounter, type RateLimiter } from "@/li
 // Errors: { error: { code, message } } with 401 unauthenticated, 429 rate_limited (Retry-After),
 // 503 auth_unavailable / unavailable.
 //
-// The Farcaster ID comes only from verifyFarcasterAuth (Authorization: Bearer); no body, query or path is read. Every
-// response, errors included, is `Cache-Control: private, no-store`. Tokens are never logged. What is deleted is decided
-// in one place, deletePersonData (lib/db/person.ts).
+// The Farcaster ID comes only from verifyPersonAuth (Authorization: Bearer: a session token or a Quick Auth JWT,
+// lib/auth/session.ts); no body, query or path is read. Every response, errors included, is `Cache-Control: private,
+// no-store`. Tokens are never logged. What is deleted is decided in one place, deletePersonData (lib/db/person.ts),
+// which also deletes every sign-in session of the person.
 
 /** Deletions per person per window. A deletion is idempotent; the limit only bounds cost. */
 export const PERSON_DATA_RATE_LIMIT = 10;
@@ -97,10 +99,10 @@ export async function handlePersonDataRequest(
 
 let defaultHandlers: ReturnType<typeof createPersonDataHandlers> | undefined;
 
-/** The handlers the route uses: Quick Auth, the Neon database, the Upstash limiter. */
+/** The handlers the route uses: a session or Quick Auth, the Neon database, the Upstash limiter. */
 export function personDataHandlers(): ReturnType<typeof createPersonDataHandlers> {
   return (defaultHandlers ??= createPersonDataHandlers({
-    verify: (request) => verifyFarcasterAuth(request),
+    verify: (request) => verifyPersonAuth(request, { db: getDb }),
     db: getDb,
     limiter: fixedWindowLimiter({
       name: "person-data",
