@@ -5,13 +5,14 @@ import { EVENT_FIRST_FOLLOW, MAX_FOLLOWS, events, followCounts, follows } from "
 import type { Db } from "./index";
 
 // Follow storage. Each write is one SQL statement, so it is atomic on any
-// driver, Neon's HTTP driver included (no interactive transactions there);
-// deletePersonData adds a second, cleanup-only statement (see there).
+// driver, Neon's HTTP driver included (no interactive transactions there).
+// Deleting a person's data, follows included, is in ./person (deletePersonData).
 // Callers pass the database: getDb() in the app, PGlite in tests.
 //
-// follow_counts holds each person's number of follows. Only addFollow and
-// removeFollow change follows rows, and each changes the count in the same
-// statement; its CHECK constraint enforces MAX_FOLLOWS (see addFollow).
+// follow_counts holds each person's number of follows. Only addFollow,
+// removeFollow and deletePersonData (./person) change follows rows, and each
+// changes the count in the same statement; its CHECK constraint enforces
+// MAX_FOLLOWS (see addFollow).
 
 export interface FollowRow {
   machineName: string;
@@ -26,11 +27,6 @@ export type AddFollowResult =
   | { status: "exists"; display: string }
   /** The person follows MAX_FOLLOWS tags already: nothing changed. */
   | { status: "limit" };
-
-export interface DeletePersonDataResult {
-  follows: number;
-  events: number;
-}
 
 function assertFid(fid: number): void {
   if (!Number.isSafeInteger(fid) || fid <= 0) throw new Error(`Invalid fid: ${fid}`);
@@ -160,37 +156,4 @@ export async function listFollows(db: Db, fid: number): Promise<FollowRow[]> {
     .from(follows)
     .where(eq(follows.fid, fid))
     .orderBy(asc(follows.createdAt), asc(follows.machineName));
-}
-
-/**
- * Delete everything stored for a person: follows, events and their count.
- *
- * The count is decremented by the follows this statement deleted, not deleted
- * outright: a follow added concurrently is not in this statement's snapshot,
- * so it survives, while an UPDATE or DELETE of the counter row acts on the row's
- * latest committed version (READ COMMITTED), which already counts it. Deleting
- * the counter would leave that follow uncounted. A second statement then
- * removes the counter row if it is at 0; its WHERE is rechecked on the latest
- * version, so a concurrent increment keeps the row.
- */
-export async function deletePersonData(db: Db, fid: number): Promise<DeletePersonDataResult> {
-  assertFid(fid);
-  const result = await db.execute(sql`
-    WITH deleted_follows AS (
-      DELETE FROM ${follows} WHERE fid = ${fid} RETURNING 1
-    ), deleted_events AS (
-      DELETE FROM ${events} WHERE fid = ${fid} RETURNING 1
-    ), uncounted AS (
-      UPDATE ${followCounts} SET count = ${followCounts}.count - (SELECT count(*) FROM deleted_follows)::int
-      WHERE ${followCounts}.fid = ${fid}
-      RETURNING count
-    )
-    SELECT
-      (SELECT count(*) FROM deleted_follows)::int AS follows,
-      (SELECT count(*) FROM deleted_events)::int AS events,
-      (SELECT count(*) FROM uncounted)::int AS uncounted
-  `);
-  await db.execute(sql`DELETE FROM ${followCounts} WHERE fid = ${fid} AND count = 0`);
-  const [row] = rowsOf<{ follows: number; events: number }>(result);
-  return { follows: row.follows, events: row.events };
 }

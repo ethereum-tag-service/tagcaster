@@ -10,7 +10,8 @@ import * as schema from "@/db/schema";
 // checks the guard itself.
 vi.mock("server-only", () => ({}));
 
-const { addFollow, deletePersonData, listFollows, removeFollow } = await import("@/lib/db/follows");
+const { addFollow, listFollows, removeFollow } = await import("@/lib/db/follows");
+const { deletePersonData } = await import("@/lib/db/person");
 const { MAX_FOLLOWS } = schema;
 
 // In-process Postgres (PGlite, WASM): the real migrations, no network.
