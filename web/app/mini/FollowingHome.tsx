@@ -24,7 +24,6 @@ import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
-export const NO_FOLLOWS_COPY = "Casts with the tags you follow will show here. Start with one of the top tags.";
 export const OUTSIDE_COPY = "Open Tagcaster in Farcaster to follow tags.";
 export const NO_CASTS_TITLE = "No casts yet";
 export const NO_CASTS_COPY = "New casts with the tags you follow will show here.";
@@ -57,7 +56,7 @@ type Home =
   | { kind: "checking" }
   /** Top tags only: outside Farcaster, or the follow list could not be read (`message`). */
   | { kind: "top"; message: string | null }
-  /** Inside Farcaster with the follow list read. With no follows the top tags show, with the follow prompt. */
+  /** Inside Farcaster with the follow list read. With no follows the top tags show, under "Follow a tag". */
   | { kind: "signed_in" };
 
 type Timeline =
@@ -95,12 +94,17 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   const [tab, setTab] = useState<"following" | "top">("following");
   // Whether the URL asked for Top tags (`?tab=top`); null until read, once, after mount.
   const askedTop = useRef<boolean | null>(null);
-  // After a first follow from the no-follows home, its title and intro stay under the tabs until the person leaves
-  // the Top tags tab, so the list only moves down (by the tabs) and the scroll can make up for it.
+  // After a first follow from the no-follows home, its title stays under the tabs until the person leaves the Top
+  // tags tab, so the list only moves down (by the tabs) and the scroll can make up for it.
   const [keepIntro, setKeepIntro] = useState(false);
   // Height kept above the Top tags list when the list moved up by more than the page could scroll (near the top of
   // the page). Taken back when the list next moves down; cleared when the person changes tabs.
   const [reserve, setReserve] = useState(0);
+  // Height added below the Top tags list when the list moved down by more than the page could scroll (a short page,
+  // such as a tag search with few results, tagcaster-88r.49), and the scroll still owed once it is there. Cleared
+  // when the person changes tabs.
+  const [tail, setTail] = useState(0);
+  const owedScroll = useRef(0);
   const [timeline, setTimeline] = useState<Timeline>({ kind: "loading" });
   const timelineRef = useRef<Timeline>(timeline);
   useEffect(() => {
@@ -125,6 +129,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   const followedHere = useRef<Map<string, FollowedTag>>(new Map());
   // Where the Top tags list sat before a change that adds or removes the tabs above it (see the layout effect).
   const listRef = useRef<HTMLDivElement>(null);
+  const topPanelRef = useRef<HTMLDivElement>(null);
   const listTop = useRef<number | null>(null);
   // Focus targets for when the focused control goes away: the All chip (after a chip's ×), the no-follows title
   // (after the last unfollow from the Following tab).
@@ -237,6 +242,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     // Kept in this history entry, so Back to the home opens this tab again.
     writeHomePlace({ tab: next });
     setReserve(0);
+    setTail(0);
     if (next === "following") setKeepIntro(false);
   };
 
@@ -269,7 +275,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     // Keep the Top tags list where it is if this adds or removes the tabs above it.
     listTop.current = listPosition();
     // A first follow from the no-follows home: the tabs appear with Top tags chosen (so the person can follow more),
-    // above the title and intro, which stay.
+    // above the title, which stays.
     if (action === "follow" && !hasFollows) {
       setTab("top");
       setKeepIntro(true);
@@ -359,14 +365,19 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   };
 
   // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, keep the list,
-  // and so the row the person tapped, where it was on screen. Down: take back reserved height first, then scroll.
-  // Up: scroll back as far as the page allows, and reserve the rest above the list. Only when the list was shown
-  // before and after (a hidden panel has no position). Every tap and every answer changes `pending`, so this runs
-  // after each of them; `listTop` is set only just before those changes.
+  // and so the row the person tapped, where it was on screen. Down: take back reserved height first, then scroll; if
+  // the page is too short to scroll that far, add the rest below the list and scroll once it is there (the next run,
+  // before paint). Up: scroll back as far as the page allows, and reserve the rest above the list. Only when the list
+  // was shown before and after (a hidden panel has no position). Every tap and every answer changes `pending`, so
+  // this runs after each of them; `listTop` is set only just before those changes.
   useLayoutEffect(() => {
     if (focusTitle.current && titleRef.current) {
       focusTitle.current = false;
       titleRef.current.focus();
+    }
+    if (owedScroll.current > 0) {
+      window.scrollBy(0, owedScroll.current);
+      owedScroll.current = 0;
     }
     const before = listTop.current;
     listTop.current = null;
@@ -376,13 +387,27 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     if (moved > 0) {
       const taken = Math.min(reserve, moved);
       if (taken > 0) setReserve(reserve - taken);
-      if (moved > taken) window.scrollBy(0, moved - taken);
+      const down = moved - taken;
+      if (down > 0) {
+        const from = window.scrollY;
+        window.scrollBy(0, down);
+        const short = down - (window.scrollY - from);
+        if (short > 0) {
+          // Enough for the page to reach the scroll it needs: the panel's bottom a screen below that point. (A page
+          // shorter than the screen is held at the screen's height, so adding only the shortfall would not do.)
+          const target = from + down;
+          const panel = topPanelRef.current;
+          const bottom = panel ? panel.getBoundingClientRect().bottom + window.scrollY : 0;
+          owedScroll.current = target - window.scrollY;
+          setTail(tail + Math.max(short, Math.ceil(target + window.innerHeight - bottom)));
+        }
+      }
     } else if (moved < 0) {
       const scrolled = Math.max(moved, -window.scrollY);
       if (scrolled < 0) window.scrollBy(0, scrolled);
       if (scrolled > moved) setReserve(reserve + (scrolled - moved));
     }
-  }, [pending, reserve]);
+  }, [pending, reserve, tail]);
 
   return (
     <HomeFollowsContext.Provider value={rowFollows}>
@@ -479,6 +504,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       ) : null}
 
       <div
+        ref={topPanelRef}
         hidden={view !== "top"}
         role={hasFollows ? "tabpanel" : undefined}
         id="home-panel-top"
@@ -492,12 +518,12 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           <>
             {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
             {/* The first row, or under the tabs after a first follow. */}
-            <MiniHead info={false} top={!hasFollows}>
+            {/* The gap above the search field is on this row, the same element before and after a first follow. */}
+            <MiniHead info={false} top={!hasFollows} className={mini.headGap}>
               <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
                 {NO_FOLLOWS_TITLE}
               </h1>
             </MiniHead>
-            <p className={styles.intro}>{NO_FOLLOWS_COPY}</p>
           </>
         ) : (
           <>
@@ -510,6 +536,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         {/* One element for the life of the page, so following from a row never remounts or jumps the list. */}
         {reserve > 0 ? <div aria-hidden="true" style={{ height: reserve }} /> : null}
         <div ref={listRef}>{topTags}</div>
+        {tail > 0 ? <div aria-hidden="true" style={{ height: tail }} /> : null}
       </div>
     </HomeFollowsContext.Provider>
   );

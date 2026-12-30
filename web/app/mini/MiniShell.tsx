@@ -32,9 +32,20 @@ export function InfoLink({ className }: { className?: string } = {}) {
  * home (which has one info button for all its states). `top` (default): the screen's first row, pulled up into the
  * page's top padding to the same place as the home's tabs row; false for the home's title kept under the tabs.
  */
-export function MiniHead({ children, info = true, top = true }: { children?: ReactNode; info?: boolean; top?: boolean }) {
+export function MiniHead({
+  children,
+  info = true,
+  top = true,
+  className,
+}: {
+  children?: ReactNode;
+  info?: boolean;
+  top?: boolean;
+  className?: string;
+}) {
+  const classes = [styles.head, top ? styles.headTop : null, className].filter(Boolean).join(" ");
   return (
-    <div className={top ? `${styles.head} ${styles.headTop}` : styles.head}>
+    <div className={classes}>
       {children}
       {info ? <InfoLink /> : null}
     </div>
