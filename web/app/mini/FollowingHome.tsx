@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CastCard } from "@/components/cast-card";
 import { FeedSkeleton, hiddenDeletedCopy, SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
 import feedStyles from "@/components/feed/Feed.module.css";
@@ -14,10 +14,11 @@ import {
   type FollowingCard,
   type FollowingResponse,
 } from "@/lib/mini/following";
-import { sendToggle } from "@/lib/mini/follows";
+import { sendToggle, type FollowAction } from "@/lib/mini/follows";
 import { miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
+import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
 export const NO_FOLLOWS_COPY = "Casts with the tags you follow will show here. Start with one of the top tags.";
@@ -40,6 +41,9 @@ export function openTagPageCopy(display: string): string {
 
 type Feed = { cards: FollowingCard[]; nextCursor: string | null; hiddenDeleted: number };
 
+/** A follow or unfollow sent and not answered yet. `display`: the tag as shown (for a chip while a follow is out). */
+type Pending = { action: FollowAction; display: string };
+
 type Home =
   /** The SDK or the follow list has not answered yet. */
   | { kind: "checking" }
@@ -61,14 +65,24 @@ type Timeline =
  * follows ("Follow a tag"), outside Farcaster, or when the follow list can't be read, it shows the top tags
  * (`topTags`, server-rendered) without tabs.
  *
+ * Signed in, every Top tags row has a Follow / Unfollow button (TopTagFollow), on the no-follows home and on the Top
+ * tags tab. Rows and chips share this component's one follow state (HomeFollowsContext): a follow from a row adds the
+ * chip and reloads the timeline; an unfollow from either place updates both. A first follow from the no-follows home
+ * brings the tabs with Top tags chosen, and the list is kept in place.
+ *
  * The timeline loads from GET /api/following, which reads the person's follows on the server; this page is the same
  * for everyone and holds nothing personal until that call answers.
  */
 export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: ReactNode; client?: MiniApiClient }) {
   const [home, setHome] = useState<Home>({ kind: "checking" });
+  // The follow list as last confirmed: the server's answers, corrected by the follows and unfollows made here.
   const [follows, setFollows] = useState<FollowedTag[]>([]);
-  const [unfollowing, setUnfollowing] = useState<ReadonlySet<string>>(new Set());
+  // Follows and unfollows sent and not yet answered, by tag. One per tag: taps on a pending tag are ignored.
+  const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
+  const pendingRef = useRef<ReadonlyMap<string, Pending>>(pending);
+  // The chip row's last failure, and each Top tags row's.
   const [rowMessage, setRowMessage] = useState<string | null>(null);
+  const [tagMessages, setTagMessages] = useState<ReadonlyMap<string, string>>(new Map());
   const [filter, setFilter] = useState<string | null>(null);
   const [tab, setTab] = useState<"following" | "top">("following");
   const [timeline, setTimeline] = useState<Timeline>({ kind: "loading" });
@@ -83,13 +97,20 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   }, [follows]);
   // The filter now, for answers that arrive after it changed (an unfollow's).
   const filterRef = useRef<string | null>(null);
-  // Tags unfollowed on this page. Any answer may have been read before the unfollow (the server reads the list per
-  // request), so they are taken out of every answer: the row and the cards. This page cannot follow a tag again (that
-  // is on the tag page, a new page load of the home), so the set only grows while it is shown.
+  // What this page last confirmed for each tag it followed or unfollowed. Any GET answer may have been read before
+  // that change (the server reads the list per request), so every answer is corrected by it: a tag unfollowed here
+  // is taken out of the list and the cards; a tag followed here is kept in the list. A tag is in at most one of the
+  // two sets, the one of its latest confirmed change (follow, unfollow, follow again: followed).
   const unfollowed = useRef<Set<string>>(new Set());
+  const followedHere = useRef<Map<string, FollowedTag>>(new Map());
+  // Where the Top tags list sat before a change that adds or removes the tabs above it (see the layout effect).
+  const listRef = useRef<HTMLDivElement>(null);
+  const listTop = useRef<number | null>(null);
 
   const applyFirst = useCallback((data: FollowingResponse) => {
-    setFollows(data.follows.filter((f) => !unfollowed.current.has(f.tag)));
+    const server = data.follows.filter((f) => !unfollowed.current.has(f.tag));
+    const missing = [...followedHere.current.values()].filter((f) => !server.some((s) => s.tag === f.tag));
+    setFollows([...server, ...missing]);
     setNow(Date.now());
     setTimeline(
       data.feed
@@ -169,22 +190,58 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     loadNewest(tag);
   };
 
-  const unfollow = (f: FollowedTag) => {
-    if (unfollowing.has(f.tag)) return;
-    setRowMessage(null);
-    setUnfollowing((s) => new Set(s).add(f.tag));
-    void sendToggle(client, "unfollow", { display: f.display, machineName: f.tag }).then((result) => {
-      setUnfollowing((s) => {
-        const next = new Set(s);
-        next.delete(f.tag);
-        return next;
-      });
+  const setPendingFor = (tag: string, value: Pending | null) => {
+    const next = new Map(pendingRef.current);
+    if (value) next.set(tag, value);
+    else next.delete(tag);
+    pendingRef.current = next;
+    setPending(next);
+  };
+
+  const setTagMessage = (tag: string, message: string | null) =>
+    setTagMessages((current) => {
+      const next = new Map(current);
+      if (message) next.set(tag, message);
+      else next.delete(tag);
+      return next;
+    });
+
+  /**
+   * One follow or unfollow, from a chip's × or a Top tags row: shown at once, sent, then kept or put back. Only a tap
+   * calls this. Taps on a tag whose request is pending are ignored; different tags can be pending at once.
+   */
+  const toggle = (tag: { display: string; machineName: string }, action: FollowAction, from: "chip" | "row") => {
+    const key = tag.machineName;
+    if (pendingRef.current.has(key)) return;
+    if (from === "chip") setRowMessage(null);
+    else setTagMessage(key, null);
+    // Keep the Top tags list where it is if this adds or removes the tabs above it.
+    listTop.current = listRef.current?.getBoundingClientRect().top ?? null;
+    // A first follow from the no-follows home: the tabs appear with Top tags chosen, so the person can follow more.
+    if (action === "follow" && followsRef.current.length === 0) setTab("top");
+    setPendingFor(key, { action, display: tag.display });
+    void sendToggle(client, action, tag).then((result) => {
+      listTop.current = listRef.current?.getBoundingClientRect().top ?? null;
+      setPendingFor(key, null);
       if (!result.ok) {
-        setRowMessage(unfollowFailedCopy(f.display));
+        if (from === "chip") setRowMessage(unfollowFailedCopy(tag.display));
+        else setTagMessage(key, result.message);
         return;
       }
-      unfollowed.current.add(f.tag);
-      const remaining = followsRef.current.filter((x) => x.tag !== f.tag);
+      if (action === "follow") {
+        unfollowed.current.delete(key);
+        const added = { tag: key, display: tag.display };
+        followedHere.current.set(key, added);
+        const next = followsRef.current.some((f) => f.tag === key) ? followsRef.current : [...followsRef.current, added];
+        followsRef.current = next;
+        setFollows(next);
+        // The new tag's casts: the newest page again, with the filter as it is now.
+        loadNewest(filterRef.current);
+        return;
+      }
+      followedHere.current.delete(key);
+      unfollowed.current.add(key);
+      const remaining = followsRef.current.filter((x) => x.tag !== key);
       followsRef.current = remaining;
       setFollows(remaining);
       setTimeline((current) =>
@@ -193,7 +250,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           : current,
       );
       // The filter as it is now: a tag chosen while the DELETE was out stays chosen.
-      if (filterRef.current === f.tag) {
+      if (filterRef.current === key) {
         filterRef.current = null;
         setFilter(null);
         if (remaining.length > 0) loadNewest(null);
@@ -201,13 +258,43 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     });
   };
 
-  const shown = follows.filter((f) => !unfollowing.has(f.tag));
-  const hasFollows = home.kind === "signed_in" && follows.length > 0;
+  // Shown now: the confirmed list with pending unfollows taken out and pending follows added at the end.
+  const isFollowed = (tag: string) => {
+    const p = pending.get(tag);
+    return p ? p.action === "follow" : follows.some((f) => f.tag === tag);
+  };
+  const shown = [
+    ...follows.filter((f) => pending.get(f.tag)?.action !== "unfollow"),
+    ...[...pending]
+      .filter(([tag, p]) => p.action === "follow" && !follows.some((f) => f.tag === tag))
+      .map(([tag, p]) => ({ tag, display: p.display })),
+  ];
+  // The tabs come with the first follow (at the tap) and go only when the last unfollow is confirmed, so a pending
+  // unfollow of the last tag does not move the page.
+  const hasFollows = home.kind === "signed_in" && (follows.length > 0 || shown.length > 0);
   const view = home.kind === "checking" ? "checking" : hasFollows ? tab : "top";
-  const chosen = filter === null ? null : (follows.find((f) => f.tag === filter) ?? null);
+  const chosen = filter === null ? null : (shown.find((f) => f.tag === filter) ?? null);
+
+  const rowFollows: HomeFollows = {
+    ready: home.kind === "signed_in",
+    isFollowed,
+    isPending: (tag) => pending.has(tag),
+    messageFor: (tag) => tagMessages.get(tag) ?? null,
+    toggle: (tag) => toggle(tag, isFollowed(tag.machineName) ? "unfollow" : "follow", "row"),
+  };
+
+  // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, scroll by the
+  // amount the list moved, so the row the person tapped stays under their finger.
+  useLayoutEffect(() => {
+    const before = listTop.current;
+    listTop.current = null;
+    if (before === null || !listRef.current) return;
+    const moved = listRef.current.getBoundingClientRect().top - before;
+    if (moved !== 0) window.scrollBy(0, moved);
+  });
 
   return (
-    <>
+    <HomeFollowsContext.Provider value={rowFollows}>
       {hasFollows ? (
         <div className={styles.tabs} role="tablist" aria-label="Home">
           <button
@@ -251,7 +338,9 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
                   <button type="button" className={styles.chipLabel} aria-pressed onClick={() => choose(f.tag)}>
                     #{f.display}
                   </button>
-                  <button type="button" className={styles.unfollow} aria-label={`Unfollow #${f.display}`} onClick={() => unfollow(f)}>
+                  <button type="button" className={styles.unfollow} aria-label={`Unfollow #${f.display}`}
+                    onClick={() => toggle({ display: f.display, machineName: f.tag }, "unfollow", "chip")}
+                  >
                     <span aria-hidden="true">×</span>
                   </button>
                 </span>
@@ -266,7 +355,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           <p className={styles.message} role="status" aria-live="polite">
             {rowMessage}
           </p>
-          {chosen && !unfollowing.has(chosen.tag) ? (
+          {chosen ? (
             <a className={styles.tagPage} href={miniTagHref(chosen.tag)}>
               {openTagPageCopy(chosen.display)} <span aria-hidden="true">→</span>
             </a>
@@ -304,9 +393,10 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
             {home.kind === "top" ? <p className={styles.intro}>{home.message ?? OUTSIDE_COPY}</p> : null}
           </>
         )}
-        {topTags}
+        {/* One element for the life of the page, so following from a row never remounts or jumps the list. */}
+        <div ref={listRef}>{topTags}</div>
       </div>
-    </>
+    </HomeFollowsContext.Provider>
   );
 }
 

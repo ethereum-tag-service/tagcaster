@@ -278,7 +278,10 @@
 .linksStart a {
   display: inline-flex;
   align-items: center;
+  /* A flex item drops the leading space of " ↗"; the gap puts it back. */
+  gap: 4px;
   min-height: 44px;
+  font-size: 15px;
 }
 
 .bone {

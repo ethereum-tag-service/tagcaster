@@ -128,6 +128,37 @@
   font-weight: 600;
 }
 
+/* A Top tags row's Follow (soft purple) / Unfollow (outlined) button and its message. */
+.rowButton {
+  min-height: 44px;
+  min-width: 104px;
+  padding: 0 18px;
+  border: 1px solid var(--tc-chip-bg);
+  border-radius: 8px;
+  background: var(--tc-chip-bg);
+  color: var(--tc-chip-text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rowUnfollow {
+  border-color: var(--tc-input-border);
+  background: var(--tc-card);
+  color: var(--tc-text);
+}
+
+.rowMessage {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: var(--tc-muted-strong);
+}
+
+.rowMessage:empty {
+  display: none;
+}
+
 .intro {
   margin: 0 0 16px;
   font-size: 16px;

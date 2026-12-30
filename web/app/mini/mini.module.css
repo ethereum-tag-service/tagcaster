@@ -62,14 +62,31 @@
   flex-direction: column;
 }
 
-/* Each top tag: the tag, then its record count underneath. */
+/* Each top tag: the tag, its record count underneath; inside Farcaster a Follow / Unfollow button at the right and a
+   message line under the row. */
 .tags li {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: center;
   min-width: 0;
   padding: 12px 0;
   border-bottom: 1px solid var(--tc-border-soft);
+}
+
+.tags li > a,
+.tags li > .count {
+  grid-column: 1;
+}
+
+.tags li > button {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.tags li > p {
+  grid-column: 1 / -1;
 }
 
 .tags a {

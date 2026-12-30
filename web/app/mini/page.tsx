@@ -8,6 +8,7 @@ import { MINI_LINKS, siteUrl } from "@/lib/view/link-scheme";
 import { loadSubgraph } from "@/lib/view/load";
 import { plural, windowNote } from "@/lib/view/totals";
 import { FollowingHome } from "./FollowingHome";
+import { TopTagFollow } from "./TopTagFollow";
 import styles from "./mini.module.css";
 
 // Rendered per request so a subgraph outage cannot fail `next build`.
@@ -53,6 +54,7 @@ async function TopTags() {
           <li key={t.id}>
             <a href={MINI_LINKS.tagHref(t.machineName)}>{hashtag(t.display)}</a>
             <span className={styles.count}>{plural(t.recordCount, "record", "records")}</span>
+            <TopTagFollow tag={{ display: t.display.replace(/^#/, ""), machineName: t.machineName }} />
           </li>
         ))}
       </ol>
