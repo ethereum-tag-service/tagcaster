@@ -15,10 +15,11 @@ import {
   type FollowingResponse,
 } from "@/lib/mini/following";
 import { sendToggle, type FollowAction } from "@/lib/mini/follows";
-import { miniTagHref } from "@/lib/view/link-scheme";
+import { homeTabParam, miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
 import { ChipRow } from "./ChipRow";
+import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
@@ -26,7 +27,7 @@ export const NO_FOLLOWS_COPY = "Casts with the tags you follow will show here. S
 export const OUTSIDE_COPY = "Open Tagcaster in Farcaster to follow tags.";
 export const NO_CASTS_TITLE = "No casts yet";
 export const NO_CASTS_COPY = "New casts with the tags you follow will show here.";
-export const SEE_TOP_TAGS = "See top tags";
+export { SEE_TOP_TAGS };
 export const LOAD_FAILED_TITLE = "Casts didn't load";
 export const TRY_AGAIN = "Try again";
 
@@ -173,6 +174,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         return;
       }
       applyFirst(result.data);
+      // `/mini?tab=top` ("See top tags", "Find a tag to follow") opens on Top tags; read once, here, never on the server.
+      if (homeTabParam(window.location.search) === "top") setTab("top");
       setHome({ kind: "signed_in" });
     })();
     return () => {
@@ -365,35 +368,48 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
 
   return (
     <HomeFollowsContext.Provider value={rowFollows}>
+      {/* The first row: the tabs, the page title, or (while checking) nothing yet. The info button is one element for
+          every state (below), so it neither moves nor loses keyboard focus when the row changes. */}
       {hasFollows ? (
-        <div className={styles.tabs} role="tablist" aria-label="Home">
-          <button
-            type="button"
-            role="tab"
-            id="home-tab-following"
-            // Only while that panel is in the page (it is not rendered under Top tags).
-            aria-controls={view === "following" ? "home-panel-following" : undefined}
-            aria-selected={view === "following"}
-            className={styles.tab}
-            onClick={() => selectTab("following")}
-          >
-            Following
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="home-tab-top"
-            aria-controls="home-panel-top"
-            aria-selected={view === "top"}
-            className={styles.tab}
-            onClick={() => selectTab("top")}
-          >
-            Top tags
-          </button>
+        <div className={styles.tabsRow}>
+          <div className={styles.tabs} role="tablist" aria-label="Home">
+            <button
+              type="button"
+              role="tab"
+              id="home-tab-following"
+              // Only while that panel is in the page (it is not rendered under Top tags).
+              aria-controls={view === "following" ? "home-panel-following" : undefined}
+              aria-selected={view === "following"}
+              className={styles.tab}
+              onClick={() => selectTab("following")}
+            >
+              Following
+            </button>
+            <button
+              type="button"
+              role="tab"
+              id="home-tab-top"
+              aria-controls="home-panel-top"
+              aria-selected={view === "top"}
+              className={styles.tab}
+              onClick={() => selectTab("top")}
+            >
+              Top tags
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {view === "checking" ? <FeedSkeleton count={3} /> : null}
+      {view === "checking" ? (
+        <>
+          <MiniHead info={false} />
+          <FeedSkeleton count={3} />
+        </>
+      ) : null}
+
+      {/* Always in this place in the tree: the same element from checking to the final state and across a first or
+          last follow. Positioned over the first row's right end (mini.module.css .homeInfo). */}
+      <InfoLink className={mini.homeInfo} />
 
       {view === "following" ? (
         <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
@@ -449,21 +465,27 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         role={hasFollows ? "tabpanel" : undefined}
         id="home-panel-top"
         aria-labelledby={hasFollows ? "home-tab-top" : undefined}
-        className={hasFollows ? styles.topPanel : undefined}
+        // No top padding while the kept title is under the tabs: a first follow then adds only the tabs row above the list.
+        className={hasFollows && !keepIntro ? styles.topPanel : undefined}
       >
         {hasFollows && !keepIntro ? (
           <h1 className="sr-only">Top tags</h1>
         ) : home.kind === "signed_in" ? (
           <>
             {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
-            <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
-              {NO_FOLLOWS_TITLE}
-            </h1>
+            {/* The first row, or under the tabs after a first follow. */}
+            <MiniHead info={false} top={!hasFollows}>
+              <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
+                {NO_FOLLOWS_TITLE}
+              </h1>
+            </MiniHead>
             <p className={styles.intro}>{NO_FOLLOWS_COPY}</p>
           </>
         ) : (
           <>
-            <h1 className={mini.title}>Top tags</h1>
+            <MiniHead info={false}>
+              <h1 className={mini.title}>Top tags</h1>
+            </MiniHead>
             {home.kind === "top" ? <p className={styles.intro}>{home.message ?? OUTSIDE_COPY}</p> : null}
           </>
         )}
@@ -496,7 +518,7 @@ function TimelineView({
       <div className={styles.state} role="alert">
         <h2 className={styles.stateTitle}>{LOAD_FAILED_TITLE}</h2>
         <p className={styles.stateText}>{timeline.message}</p>
-        <button type="button" className={feedStyles.button} onClick={onRetry}>
+        <button type="button" className={`${feedStyles.button} ${mini.feedButton}`} onClick={onRetry}>
           {TRY_AGAIN}
         </button>
       </div>
@@ -514,7 +536,7 @@ function TimelineView({
           <div className={styles.state}>
             <h2 className={styles.stateTitle}>{NO_CASTS_TITLE}</h2>
             <p className={styles.stateText}>{NO_CASTS_COPY}</p>
-            <button type="button" className={feedStyles.button} onClick={onSeeTopTags}>
+            <button type="button" className={`${feedStyles.button} ${mini.feedButton}`} onClick={onSeeTopTags}>
               {SEE_TOP_TAGS}
             </button>
           </div>
@@ -543,7 +565,7 @@ function TimelineView({
         <div className={feedStyles.more}>
           <button
             type="button"
-            className={feedStyles.button}
+            className={`${feedStyles.button} ${mini.feedButton}`}
             onClick={onOlder}
             disabled={more === "loading"}
             aria-busy={more === "loading" || undefined}

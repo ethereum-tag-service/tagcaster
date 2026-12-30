@@ -21,10 +21,13 @@ type FeedProps = {
   /** Path of the newest page, for the link back from an older page. */
   newestHref: string;
   emptyCopy?: string;
+  /** Added to the page buttons' class (the mini app's type, app/mini/mini.module.css .feedButton); none on the site. */
+  buttonClassName?: string;
 };
 
 /** A page of records with load-older, or its empty or error state. */
-export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY }: FeedProps) {
+export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY, buttonClassName }: FeedProps) {
+  const button = buttonClassName ? `${styles.button} ${buttonClassName}` : styles.button;
   if (!feed.ok) {
     return (
       <p className={`${styles.state} ${styles.error}`} role="alert">
@@ -50,12 +53,12 @@ export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY }: FeedPr
       {nextCursor || older ? (
         <nav className={styles.more} aria-label="Pages">
           {older ? (
-            <a className={styles.button} href={newestHref}>
+            <a className={button} href={newestHref}>
               Newest casts
             </a>
           ) : null}
           {nextCursor ? (
-            <a className={styles.button} href={olderHref(nextCursor)} rel="next">
+            <a className={button} href={olderHref(nextCursor)} rel="next">
               Load older casts
             </a>
           ) : null}
