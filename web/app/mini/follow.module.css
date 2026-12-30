@@ -1,18 +1,15 @@
-/* The slim tag page's follow button and its 'No casts yet' state. */
+/* The slim tag page's follow button and its 'No casts yet' state. Mockups: screenshots/r2-tag-page and
+   r2-control-states (tagcaster-88r.41): a full-width 48 px button, its message underneath. */
 .follow {
-  margin-top: 14px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
+  margin-top: 16px;
 }
 
 .button {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  min-width: 112px;
+  width: 100%;
+  min-height: 48px;
   padding: 0 20px;
   border: 1px solid var(--tc-brand);
   border-radius: 8px;
@@ -47,16 +44,21 @@
   color: var(--tc-muted);
 }
 
+/* Always rendered, even empty (a live region); spaced only when it has text. */
 .message {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
   color: var(--tc-muted-strong);
 }
 
+.message:not(:empty) {
+  margin-top: 8px;
+}
+
 .note {
-  margin: 14px 0 0;
-  font-size: 14px;
-  color: var(--tc-muted);
+  margin: 16px 0 0;
+  font-size: 16px;
+  color: var(--tc-muted-strong);
 }
 
 .empty {

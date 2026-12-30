@@ -6,6 +6,7 @@ import { miniApiClient, type MiniApiClient } from "@/lib/mini/api-client";
 import { loadFollowView, notFoundTag, type FollowView } from "@/lib/mini/follows";
 import { hashtag } from "@/lib/view/format";
 import { FollowButton } from "./FollowButton";
+import { SeeTopTagsLink } from "./MiniShell";
 import styles from "./follow.module.css";
 
 export const NOT_FOUND_COPY = "Page not found.";
@@ -49,7 +50,12 @@ export function TagNotFoundView({ state, titleClassName, messageClassName }: { s
       </p>
     );
   }
-  return <h1 className={messageClassName}>{NOT_FOUND_COPY}</h1>;
+  return (
+    <>
+      <h1 className={messageClassName}>{NOT_FOUND_COPY}</h1>
+      <SeeTopTagsLink />
+    </>
+  );
 }
 
 /**

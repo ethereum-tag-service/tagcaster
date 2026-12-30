@@ -24,7 +24,8 @@
 .button {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  /* The mini app sets 48 px (app/mini/mini.module.css); the site keeps 44. */
+  min-height: var(--tc-button-height, 44px);
   padding: 0 20px;
   border: 1px solid var(--tc-input-border);
   border-radius: 8px;

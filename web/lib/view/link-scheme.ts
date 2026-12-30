@@ -41,9 +41,21 @@ export const SITE_LINKS: LinkScheme = {
   taggerHref,
 };
 
-export const MINI_LINKS: LinkScheme = {
+/**
+ * The mini home opened on its Top tags tab ("See top tags", "Find a tag to follow"). The home reads it once in the
+ * browser (homeTabParam); the server page ignores the query, and the canonical link stays /mini. "← Home" is plain /mini.
+ */
+const MINI_TOP_TAGS = `${MINI_BASE}?tab=top`;
+
+export const MINI_LINKS: LinkScheme & { topTags: string } = {
   home: MINI_BASE,
   about: `${MINI_BASE}/about`,
+  topTags: MINI_TOP_TAGS,
   tagHref: miniTagHref,
   taggerHref: (address) => siteUrl(taggerHref(address)),
 };
+
+/** The tab a mini home URL asks for: "top" for `?tab=top`; anything else (no value, unknown values) is null. */
+export function homeTabParam(search: string): "top" | null {
+  return new URLSearchParams(search).get("tab") === "top" ? "top" : null;
+}

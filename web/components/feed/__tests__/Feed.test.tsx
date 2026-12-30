@@ -76,6 +76,16 @@ describe("Feed", () => {
     const html = render(<Feed feed={{ ok: true, value: { cards: [card], nextCursor: null } }} older={false} newestHref="/" />);
     expect(html).not.toContain("Load older casts");
   });
+
+  it("page buttons: Feed's own class on the site; buttonClassName (the mini app's type) only when given", () => {
+    const value = { cards: [card], nextCursor: "abc" };
+    const classes = (html: string) => [...html.matchAll(/<a class="([^"]*)" href="[^"]*"[^>]*>(?:Newest casts|Load older casts)</g)].map((m) => m[1]);
+    const site = classes(render(<Feed feed={{ ok: true, value }} older newestHref="/" />));
+    expect(site).toHaveLength(2);
+    for (const c of site) expect(c).not.toContain(" ");
+    const mini = classes(render(<Feed feed={{ ok: true, value }} older newestHref="/" buttonClassName="mini-type" />));
+    expect(mini).toEqual(site.map((c) => `${c} mini-type`));
+  });
 });
 
 describe("FeedSkeleton", () => {

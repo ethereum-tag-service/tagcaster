@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { Feed, FeedSkeleton } from "@/components/feed/Feed";
 import { FollowButton } from "@/app/mini/FollowButton";
+import { MiniHead } from "@/app/mini/MiniShell";
 import { BackToFeed } from "@/components/site/BackToFeed";
-import detail from "@/app/detail.module.css";
 import { miniPageMetadata, tagImagePath } from "@/lib/site-metadata";
 import { getTag, getTagFeed, normalizeMachineName } from "@/lib/subgraph";
 import { decodeCursor } from "@/lib/subgraph/cursor";
@@ -61,7 +61,9 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
 
   return (
     <main id="main" className={styles.main}>
-      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Home" />
+      <MiniHead>
+        <BackToFeed className={styles.back} href={MINI_LINKS.home} label="Home" />
+      </MiniHead>
       <h1 className={`${styles.title} ${styles.tagTitle}`}>{display}</h1>
       <p className={styles.tagSubtitle}>Casts tagged with {display} on Farcaster</p>
       {/* Shown on an outage too: the follow API does not depend on the subgraph. */}
@@ -98,5 +100,5 @@ async function TagFeed({
   const feed = failed
     ? ({ ok: false } as const)
     : await loadFeed("mini tag feed", (refill) => getTagFeed(name, { cursor: refill ?? cursor }), MINI_LINKS);
-  return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} />;
+  return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} buttonClassName={styles.feedButton} />;
 }

@@ -116,7 +116,8 @@ describe("about text", () => {
     // The back link reads "← Home" and goes to the mini app's home.
     expect(html).toMatch(/<a class="[^"]*" href="\/mini">← Home<\/a>/);
     expect(html).not.toContain("← Top tags");
-    expect(html).toMatch(/<a class="[^"]*" href="\/mini">Find a tag to follow<\/a>/);
+    // "Find a tag to follow" opens the home on its Top tags tab (tagcaster-88r.42).
+    expect(html).toMatch(/<a class="[^"]*" href="\/mini\?tab=top">Find a tag to follow<\/a>/);
     expect(html).toMatch(/Delete it here any time\.<\/p><div[^>]*><button[^>]*disabled=""[^>]*>Unfollow all and delete my data<\/button>/);
     expect(html).toContain('role="status"');
   });
@@ -189,16 +190,17 @@ describe("mini app layout analytics switch", () => {
 });
 
 describe("mini app layout", () => {
-  it("has no site header or search, only links to the slim home and about", () => {
+  it("has no site header or search, and no app header: no links of its own (tagcaster-88r.42)", () => {
     const html = renderToStaticMarkup(
       <MiniLayout>
         <main id="main">page</main>
       </MiniLayout>,
     );
     expect(html).not.toContain("<header");
+    expect(html).not.toContain("<nav");
     expect(html).not.toContain("<form");
     expect(html).not.toContain("<input");
     const links = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-    expect(links).toEqual(["/mini", "/mini/about"]);
+    expect(links).toEqual([]);
   });
 });
