@@ -15,7 +15,7 @@ import {
   type FollowingResponse,
 } from "@/lib/mini/following";
 import { sendToggle, type FollowAction } from "@/lib/mini/follows";
-import { miniTagHref } from "@/lib/view/link-scheme";
+import { homeTabParam, miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
 import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
@@ -173,6 +173,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         return;
       }
       applyFirst(result.data);
+      // `/mini?tab=top` ("See top tags", "Find a tag to follow") opens on Top tags; read once, here, never on the server.
+      if (homeTabParam(window.location.search) === "top") setTab("top");
       setHome({ kind: "signed_in" });
     })();
     return () => {
@@ -365,7 +367,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
 
   return (
     <HomeFollowsContext.Provider value={rowFollows}>
-      {/* The first row holds the info button: next to the tabs, the page title, or alone while checking. */}
+      {/* The first row: the tabs, the page title, or (while checking) nothing yet. The info button is one element for
+          every state (below), so it neither moves nor loses keyboard focus when the row changes. */}
       {hasFollows ? (
         <div className={styles.tabsRow}>
           <div className={styles.tabs} role="tablist" aria-label="Home">
@@ -393,16 +396,19 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
               Top tags
             </button>
           </div>
-          <InfoLink />
         </div>
       ) : null}
 
       {view === "checking" ? (
         <>
-          <MiniHead />
+          <MiniHead info={false} />
           <FeedSkeleton count={3} />
         </>
       ) : null}
+
+      {/* Always in this place in the tree: the same element from checking to the final state and across a first or
+          last follow. Positioned over the first row's right end (mini.module.css .homeInfo). */}
+      <InfoLink className={mini.homeInfo} />
 
       {view === "following" ? (
         <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
@@ -465,8 +471,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         ) : home.kind === "signed_in" ? (
           <>
             {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
-            {/* Under the tabs after a first follow: the tabs row has the info button then. */}
-            <MiniHead info={!hasFollows}>
+            {/* The first row, or under the tabs after a first follow. */}
+            <MiniHead info={false} top={!hasFollows}>
               <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
                 {NO_FOLLOWS_TITLE}
               </h1>
@@ -475,8 +481,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           </>
         ) : (
           <>
-            {/* While checking this panel is hidden and the checking row has the info button. */}
-            <MiniHead info={home.kind === "top"}>
+            <MiniHead info={false}>
               <h1 className={mini.title}>Top tags</h1>
             </MiniHead>
             {home.kind === "top" ? <p className={styles.intro}>{home.message ?? OUTSIDE_COPY}</p> : null}

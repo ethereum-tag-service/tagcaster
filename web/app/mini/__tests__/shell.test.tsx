@@ -5,7 +5,7 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +23,7 @@ import MiniErrorPage from "@/app/mini/error";
 import MiniNotFound from "@/app/mini/not-found";
 import MiniAboutPage from "@/app/mini/about/page";
 import MiniTagNotFound from "@/app/mini/tag/[name]/not-found";
-import { FollowingHome, NO_FOLLOWS_TITLE } from "@/app/mini/FollowingHome";
+import { FollowingHome, NO_FOLLOWS_TITLE, OUTSIDE_COPY } from "@/app/mini/FollowingHome";
 import { INFO_LABEL, SEE_TOP_TAGS } from "@/app/mini/MiniShell";
 import mini from "@/app/mini/mini.module.css";
 import { TagNotFoundView } from "@/app/mini/TagNotFound";
@@ -32,7 +32,7 @@ import SiteAboutPage from "@/app/(site)/about/page";
 import SiteNotFound from "@/app/(site)/not-found";
 import { createMiniApiClient, createMiniAuthSource } from "@/lib/mini/api-client";
 import type { FollowedTag, FollowingResponse } from "@/lib/mini/following";
-import { MINI_LINKS } from "@/lib/view/link-scheme";
+import { homeTabParam, MINI_LINKS } from "@/lib/view/link-scheme";
 
 const webRoot = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(webRoot, rel), "utf8");
@@ -115,21 +115,36 @@ describe("back links and 'See top tags'", () => {
     }
   });
 
-  it("'Page not found.' has a 'See top tags' button to the mini home, on the mini not-found and the tag not-found", async () => {
+  it("'Page not found.' has a 'See top tags' button to the home's Top tags tab, on the mini not-found and the tag not-found", async () => {
+    expect(MINI_LINKS.topTags).toBe("/mini?tab=top");
     render(<MiniNotFound />);
     expect(screen.getByRole("heading", { name: "Page not found." })).toBeTruthy();
-    expect(screen.getByRole("link", { name: SEE_TOP_TAGS }).getAttribute("href")).toBe(MINI_LINKS.home);
+    expect(screen.getByRole("link", { name: SEE_TOP_TAGS }).getAttribute("href")).toBe(MINI_LINKS.topTags);
+    // "← Home" stays the plain home.
+    expect(screen.getByRole("link", { name: "← Home" }).getAttribute("href")).toBe("/mini");
     cleanup();
 
     // The tag not-found for a path that can't be a tag: the plain not-found at once.
     render(<MiniTagNotFound />);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Page not found." })).toBeTruthy());
-    expect(screen.getByRole("link", { name: SEE_TOP_TAGS }).getAttribute("href")).toBe(MINI_LINKS.home);
+    expect(screen.getByRole("link", { name: SEE_TOP_TAGS }).getAttribute("href")).toBe(MINI_LINKS.topTags);
     cleanup();
 
     const html = renderToStaticMarkup(<TagNotFoundView state={{ kind: "not_found" }} />);
-    expect(html).toContain(`href="${MINI_LINKS.home}"`);
+    expect(html).toContain(`href="${MINI_LINKS.topTags}"`);
     expect(html).toContain(`>${SEE_TOP_TAGS}</a>`);
+  });
+
+  it("the info page's 'Find a tag to follow' opens the Top tags tab; its '← Home' is the plain home", () => {
+    render(<MiniAboutPage />);
+    expect(screen.getByRole("link", { name: "Find a tag to follow" }).getAttribute("href")).toBe(MINI_LINKS.topTags);
+    expect(screen.getByRole("link", { name: "← Home" }).getAttribute("href")).toBe("/mini");
+  });
+
+  it("homeTabParam: only ?tab=top asks for Top tags", () => {
+    expect(homeTabParam("?tab=top")).toBe("top");
+    expect(homeTabParam("?x=1&tab=top")).toBe("top");
+    for (const search of ["", "?tab=following", "?tab=TOP", "?tab=", "?tab=top%20", "?other=top"]) expect(homeTabParam(search), search).toBeNull();
   });
 
   it("'No casts yet' and the checking state have no 'See top tags'", () => {
@@ -153,16 +168,19 @@ const TOP_LIST = (
   </ol>
 );
 
-/** A client that answers GET /api/following with `follows` and an empty feed; writes wait for `writes[i].respond`. */
-function fakeClient(follows: FollowedTag[] | "outside" | "never") {
+/**
+ * A client that answers GET /api/following with `follows` and an empty feed; writes wait for `writes[i].respond`.
+ * The SDK decides (inside or outside Farcaster) at once, or when the test calls `decide()` (`deferred`).
+ */
+function fakeClient(follows: FollowedTag[] | "outside", { deferred = false } = {}) {
   const writes: { respond: (status: number, body: unknown) => void }[] = [];
   const auth = createMiniAuthSource();
-  auth.set(follows === "outside" ? null : { getToken: () => Promise.resolve({ token: "t" }) });
+  const decide = () => auth.set(follows === "outside" ? null : { getToken: () => Promise.resolve({ token: "t" }) });
+  if (!deferred) decide();
   const client = createMiniApiClient({
     auth,
     fetch: (p, init) =>
       new Promise<Response>((resolve) => {
-        if (follows === "never") return;
         const respond = (status: number, body: unknown) => resolve(new Response(JSON.stringify(body), { status }));
         if ((init.method ?? "GET") !== "GET") {
           writes.push({ respond });
@@ -173,48 +191,111 @@ function fakeClient(follows: FollowedTag[] | "outside" | "never") {
         respond(200, body);
       }),
   });
-  return { client, writes };
+  return { client, writes, decide };
 }
 
-describe("the home's info button", () => {
-  it("checking: alone in the first row", async () => {
-    const auth = createMiniAuthSource();
-    const client = createMiniApiClient({ auth, fetch: () => new Promise<Response>(() => {}) });
-    render(<FollowingHome topTags={TOP_LIST} client={client} />);
+describe("the home's info button: one element for every state", () => {
+  it("checking: present, before anything is known", async () => {
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([], { deferred: true }).client} />);
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(screen.queryByRole("tab")).toBeNull();
-    expectOneInfoLink();
+    expect(expectOneInfoLink().className.split(" ")).toContain(mini.homeInfo);
   });
 
-  it("outside Farcaster: next to the 'Top tags' title", async () => {
-    render(<FollowingHome topTags={TOP_LIST} client={fakeClient("outside").client} />);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Top tags" }).closest("[hidden]")).toBeNull());
-    const info = expectOneInfoLink();
-    expect(info.parentElement).toBe(screen.getByRole("heading", { name: "Top tags" }).parentElement);
-  });
+  for (const [name, follows, settled] of [
+    ["outside Farcaster", "outside", () => screen.getByText(OUTSIDE_COPY)],
+    ["no follows", [], () => screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })],
+    ["with follows", [BASE], () => screen.getByRole("tablist")],
+  ] as const) {
+    it(`${name}: the same element as while checking, and it keeps keyboard focus`, async () => {
+      const { client, decide } = fakeClient(follows === "outside" ? "outside" : [...follows], { deferred: true });
+      render(<FollowingHome topTags={TOP_LIST} client={client} />);
+      await act(() => new Promise((r) => setTimeout(r, 20)));
+      const info = expectOneInfoLink();
+      info.focus();
+      expect(document.activeElement).toBe(info);
+      await act(async () => decide());
+      await waitFor(() => expect(settled()).toBeTruthy());
+      expect(expectOneInfoLink()).toBe(info);
+      expect(document.activeElement).toBe(info);
+      // Not inside the tabs: they keep the row's right end free for it.
+      expect(screen.queryByRole("tablist")?.contains(info) ?? false).toBe(false);
+    });
+  }
 
-  it("no follows: next to 'Follow a tag'; after a first follow it moves to the tabs row, the title stays under the tabs", async () => {
+  it("a first follow: the same element; the title stays under the tabs", async () => {
     const { client, writes } = fakeClient([]);
     render(<FollowingHome topTags={TOP_LIST} client={client} />);
     await waitFor(() => expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy());
-    expect(expectOneInfoLink().parentElement).toBe(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE }).parentElement);
-
+    const info = expectOneInfoLink();
     fireEvent.click(screen.getByRole("button", { name: "Follow #Base" }));
     expect(screen.getByRole("tablist")).toBeTruthy();
     expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy();
-    expect(expectOneInfoLink().parentElement).toBe(screen.getByRole("tablist").parentElement);
+    expect(expectOneInfoLink()).toBe(info);
     await waitFor(() => expect(writes).toHaveLength(1));
     await act(async () => writes[0].respond(201, { follow: { tag: "base", display: "Base" }, added: true, firstFollow: true }));
-    expect(expectOneInfoLink().parentElement).toBe(screen.getByRole("tablist").parentElement);
+    expect(expectOneInfoLink()).toBe(info);
   });
 
-  it("with follows: in the tabs row, on both tabs", async () => {
-    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
-    await waitFor(() => expect(screen.getByRole("tablist")).toBeTruthy());
-    const row = screen.getByRole("tablist").parentElement as HTMLElement;
-    expect(within(row).getByRole("link", { name: INFO_LABEL })).toBe(expectOneInfoLink());
-    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
-    expect(within(row).getByRole("link", { name: INFO_LABEL })).toBe(expectOneInfoLink());
+  it("the rows line up: the first row is pulled to the top like the tabs row, and the tabs keep 52 px for the button", () => {
+    const css = read("app/mini/mini.module.css");
+    expect(rule(css, ".headTop")).toMatch(/margin-top: -20px;/);
+    expect(rule(css, ".homeInfo")).toMatch(/position: absolute;[\s\S]*top: 0;[\s\S]*right: 4px;/);
+    expect(rule(css, ".head")).toMatch(/margin-right: -12px;/);
+    const tabsRow = rule(read("app/mini/following.module.css"), ".tabsRow");
+    expect(tabsRow).toMatch(/margin: -20px -16px 0;/);
+    expect(tabsRow).toMatch(/padding-right: 52px;/);
+  });
+});
+
+describe("the home opened with ?tab=top", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  const open = (search: string) => window.history.replaceState(null, "", `/mini${search}`);
+
+  it("with follows: opens on Top tags, nothing is sent, and the person can still switch tabs", async () => {
+    open("?tab=top");
+    const { client, writes } = fakeClient([BASE]);
+    render(<FollowingHome topTags={TOP_LIST} client={client} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true"));
+    expect(screen.getByTestId("top-list").closest("[hidden]")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    expect(screen.getByRole("tab", { name: "Following" }).getAttribute("aria-selected")).toBe("true");
+    expect(writes).toEqual([]);
+  });
+
+  it("with follows, an unknown value or none: opens on Following", async () => {
+    for (const search of ["?tab=nope", ""]) {
+      open(search);
+      render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
+      await waitFor(() => expect(screen.getByRole("tab", { name: "Following" }).getAttribute("aria-selected")).toBe("true"));
+      cleanup();
+    }
+  });
+
+  it("without follows and outside Farcaster: the top tags as always, nothing is followed", async () => {
+    open("?tab=top");
+    const none = fakeClient([]);
+    render(<FollowingHome topTags={TOP_LIST} client={none.client} />);
+    await waitFor(() => expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy());
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("button", { name: "Follow #Base" })).toBeTruthy();
+    expect(none.writes).toEqual([]);
+    cleanup();
+
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient("outside").client} />);
+    await waitFor(() => expect(screen.getByText(OUTSIDE_COPY)).toBeTruthy());
+    expect(screen.queryByRole("tablist")).toBeNull();
+  });
+
+  it("the server render is the same with and without it: the page reads no query", () => {
+    const html = (search: string) => {
+      open(search);
+      return renderToStaticMarkup(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE], { deferred: true }).client} />);
+    };
+    expect(html("?tab=top")).toBe(html(""));
   });
 });
 

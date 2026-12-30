@@ -1,11 +1,12 @@
 /* The slim home: the underlined tabs with the info button, the row of followed tags, each cast's "You follow" label, and the empty and
    error states. */
-/* The tabs and the info button share the first row (mini.module.css .info). */
+/* The tabs share the first row with the home's info button, which sits over the row's right end (mini.module.css
+   .homeInfo): 4 px edge + its 48 px target are kept free. */
 .tabsRow {
   display: flex;
   align-items: center;
   margin: -20px -16px 0;
-  padding-right: 4px;
+  padding-right: 52px;
   border-bottom: 1px solid var(--tc-border);
 }
 
@@ -103,17 +104,24 @@
   margin: 4px 0 0;
   font-size: 15px;
   color: var(--tc-muted-strong);
+  overflow-wrap: anywhere;
 }
 
 .message:empty {
   display: none;
 }
 
+/* "Open the #Base page →". A long tag wraps (its text is an anonymous flex item, which overflow-wrap: anywhere lets
+   shrink); the gap puts back the space before the arrow that flex drops. */
 .tagPage {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   min-height: 44px;
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 .timeline {

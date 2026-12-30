@@ -18,7 +18,7 @@ export default function MiniAboutPage() {
         <BackToFeed className={styles.back} href={MINI_LINKS.home} label="Home" />
       </MiniHead>
       <div className={styles.feed}>
-        <AboutArticle miniApp topTagsHref={MINI_LINKS.home} deleteControl={<DeleteMyData />} />
+        <AboutArticle miniApp topTagsHref={MINI_LINKS.topTags} deleteControl={<DeleteMyData />} />
       </div>
     </main>
   );

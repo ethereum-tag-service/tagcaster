@@ -7,21 +7,36 @@
   max-width: 640px;
   margin: 0 auto;
   padding: 20px 16px 48px;
+  position: relative;
   font-size: 16px;
   --tc-card-font-size: 16px;
   --tc-card-meta-size: 14px;
   --tc-button-height: 48px;
 }
 
-/* A screen's first row. Pulled up into the page's top padding; the info button's 48 px target reaches into the right
-   padding so the icon sits where the mockups put it. */
+/* A screen's first row. The info button's 48 px target reaches into the right padding so the icon sits where the
+   mockups put it. */
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   min-height: 48px;
-  margin: -12px -12px 0 0;
+  margin-right: -12px;
+}
+
+/* The first row of a screen: pulled up through the page's 20 px top padding, flush under the testnet notice, where the
+   home's tabs row sits (following.module.css .tabsRow). So the info button is at the same place on every screen. */
+.headTop {
+  margin-top: -20px;
+}
+
+/* The home's one info button, over its first row's right end (the tabs row keeps that end free): the same place as
+   in .head, so it does not move from checking to tabs, or on a first or last follow. */
+.homeInfo {
+  position: absolute;
+  top: 0;
+  right: 4px;
 }
 
 .head > h1 {
@@ -167,6 +182,7 @@
   margin: 0;
   font-size: 16px;
   color: var(--tc-muted);
+  overflow-wrap: anywhere;
 }
 
 .tagTitle {

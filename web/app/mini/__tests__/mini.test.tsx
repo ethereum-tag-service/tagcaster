@@ -116,7 +116,8 @@ describe("about text", () => {
     // The back link reads "← Home" and goes to the mini app's home.
     expect(html).toMatch(/<a class="[^"]*" href="\/mini">← Home<\/a>/);
     expect(html).not.toContain("← Top tags");
-    expect(html).toMatch(/<a class="[^"]*" href="\/mini">Find a tag to follow<\/a>/);
+    // "Find a tag to follow" opens the home on its Top tags tab (tagcaster-88r.42).
+    expect(html).toMatch(/<a class="[^"]*" href="\/mini\?tab=top">Find a tag to follow<\/a>/);
     expect(html).toMatch(/Delete it here any time\.<\/p><div[^>]*><button[^>]*disabled=""[^>]*>Unfollow all and delete my data<\/button>/);
     expect(html).toContain('role="status"');
   });
