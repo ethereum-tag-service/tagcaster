@@ -18,6 +18,9 @@
   --tc-brand: #3a2799;
   --tc-brand-hover: #2e1d8c;
   --tc-unavailable-bg: #f3f2ee;
+  /* Destructive actions (delete my data). 4.5:1 or more on --tc-card and --tc-ground, and for white on it. */
+  --tc-danger: #b42318;
+  --tc-danger-hover: #912018;
   --tc-bone: #eceae4;
   --tc-font-body: var(--font-inter), Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --tc-font-display: var(--font-space-grotesk), "Space Grotesk", var(--font-inter), system-ui, sans-serif;

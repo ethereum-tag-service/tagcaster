@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { miniApiClient, type MiniApiClient } from "@/lib/mini/api-client";
 import { deleteMyData, deletedMessage } from "@/lib/mini/delete-data";
-import own from "./delete-data.module.css";
-import styles from "./follow.module.css";
+import styles from "./delete-data.module.css";
 
 export const DELETE_OUTSIDE_COPY = "Open in Farcaster to delete your data.";
 export const DELETE_LABEL = "Unfollow all and delete my data";
@@ -77,35 +76,27 @@ export function DeleteMyData({ client = miniApiClient() }: { client?: MiniApiCli
   };
 
   return (
-    <div className={styles.follow}>
+    <div className={styles.control}>
       {step === "confirming" || step === "pending" ? (
         <>
-          <p className={own.line}>{DELETE_CONFIRM_COPY}</p>
-          <button
-            type="button"
-            className={styles.button}
-            aria-busy={step === "pending" || undefined}
-            onClick={confirm}
-          >
-            {step === "pending" ? "Deleting…" : "Delete"}
-          </button>
-          <button
-            ref={cancelRef}
-            type="button"
-            className={`${styles.button} ${styles.followed}`}
-            disabled={step === "pending"}
-            onClick={cancel}
-          >
-            Cancel
-          </button>
+          <p className={styles.prompt}>{DELETE_CONFIRM_COPY}</p>
+          {/* Cancel first (left, focused), the destructive Delete second (right). */}
+          <div className={styles.row}>
+            <button ref={cancelRef} type="button" className={styles.cancel} disabled={step === "pending"} onClick={cancel}>
+              Cancel
+            </button>
+            <button type="button" className={styles.delete} aria-busy={step === "pending" || undefined} onClick={confirm}>
+              {step === "pending" ? "Deleting…" : "Delete"}
+            </button>
+          </div>
         </>
       ) : (
-        <button ref={startRef} type="button" className={styles.button} disabled={step === "checking"} onClick={ask}>
+        <button ref={startRef} type="button" className={styles.start} disabled={step === "checking"} onClick={ask}>
           {DELETE_LABEL}
         </button>
       )}
       {/* Always rendered, so the outcome is announced when it appears. */}
-      <p className={own.line} role="status" aria-live="polite">
+      <p className={styles.status} role="status" aria-live="polite">
         {message}
       </p>
     </div>

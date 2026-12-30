@@ -72,7 +72,8 @@ describe("DeleteMyData (mounted)", () => {
 
     fireEvent.click(byName(DELETE_LABEL));
     expect(screen.getByText(DELETE_CONFIRM_COPY)).toBeTruthy();
-    // Focus goes to Cancel, not to the destructive button.
+    // Cancel comes first (left), Delete second (right); focus goes to Cancel, not to the destructive button.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel", "Delete"]);
     expect(document.activeElement).toBe(byName("Cancel"));
     fireEvent.click(byName("Cancel"));
     await ready();

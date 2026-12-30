@@ -7,18 +7,15 @@ import { miniPageMetadata } from "@/lib/site-metadata";
 import { MINI_LINKS } from "@/lib/view/link-scheme";
 import styles from "../mini.module.css";
 
-// Per request: the channel address comes from runtime env.
-export const dynamic = "force-dynamic";
-
 export const metadata: Metadata = miniPageMetadata("About", "/about", undefined, ABOUT_DESCRIPTION);
 
-/** The site's about text, as a slim page inside the mini app. */
+/** The about page inside the mini app (its info page), with the delete control. */
 export default function MiniAboutPage() {
   return (
     <main id="main" className={styles.main}>
       <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
       <div className={styles.feed}>
-        <AboutArticle miniApp deleteControl={<DeleteMyData />} />
+        <AboutArticle miniApp topTagsHref={MINI_LINKS.home} deleteControl={<DeleteMyData />} />
       </div>
     </main>
   );

@@ -127,9 +127,9 @@ Key environment variables (full list: `.env.example`):
 
 ### Viewer personal data and deletion
 
-`DELETE /api/me/data` (`web/lib/person/api.ts`; 10 per minute per fid) deletes everything the viewer database holds for the signed-in fid, through `deletePersonData` in `web/lib/db/person.ts`, the one place that does. The mini app's About page has the "Unfollow all and delete my data" button (`web/app/mini/DeleteMyData.tsx`). The about text's "Your data" section (`web/components/site/AboutArticle.tsx`, site and mini app) is two owner-approved sentences (2026-12-30) on what is stored and where to delete it; the mini app shows the button after them.
+`DELETE /api/me/data` (`web/lib/person/api.ts`; 10 per minute per fid) deletes everything the viewer database holds for the signed-in fid, through `deletePersonData` in `web/lib/db/person.ts`, the one place that does. The mini app's info page (`/mini/about`) has the "Unfollow all and delete my data" button (`web/app/mini/DeleteMyData.tsx`). The about page (`web/components/site/AboutArticle.tsx`, site and mini app; copy and design owner-approved 2026-12-30, `tagcaster-88r.41`) has a "Your data" section: its first paragraph says what is stored and where to delete it (mini and site variants), and the mini app shows the button after it. The site's "Open in Farcaster" button links to `MINIAPP_URL` in `web/lib/site.ts` (the Universal Link from farcaster.xyz/~/developers) and is hidden while that is `null`.
 
-- A later bead that adds personal data must update both the deletion module (`deletePersonData`) and the "Your data" sentences. A table with a `fid` column (digests, a send log, share codes) also needs its seed in `web/lib/db/__tests__/person.test.ts` (the test fails until it has one). Deleting must also cancel a digest not yet sent.
+- A later bead that adds personal data must update both the deletion module (`deletePersonData`) and the "Your data" text. A table with a `fid` column (digests, a send log, share codes) also needs its seed in `web/lib/db/__tests__/person.test.ts` (the test fails until it has one). Deleting must also cancel a digest not yet sent.
 - Changing the "Your data" wording needs owner approval.
 
 ### Viewer release

@@ -1,9 +1,88 @@
-/* The mini app's "Delete my data" control (About page). Buttons come from follow.module.css. */
+/* The mini app's delete control (info page). Mockup: screenshots/r2-control-states, "Delete my data states" (tagcaster-88r.41). */
+.control {
+  margin: 4px 0 16px;
+}
 
-/* The confirm question and the outcome take a line of their own above and below the buttons. */
-.line {
-  flex-basis: 100%;
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 16px;
+  border: 1px solid var(--tc-input-border);
+  border-radius: 8px;
+  background: var(--tc-card);
+  color: var(--tc-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* Start: outlined, red text. */
+.start {
+  composes: button;
+  width: 100%;
+  color: var(--tc-danger);
+}
+
+.start:hover:not(:disabled) {
+  border-color: var(--tc-danger);
+}
+
+/* Confirm step: Cancel on the left, solid red Delete on the right. */
+.row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.cancel {
+  composes: button;
+}
+
+.cancel:hover:not(:disabled) {
+  border-color: var(--tc-link);
+}
+
+.delete {
+  composes: button;
+  border-color: var(--tc-danger);
+  background: var(--tc-danger);
+  color: #ffffff;
+}
+
+.delete:hover {
+  border-color: var(--tc-danger-hover);
+  background: var(--tc-danger-hover);
+}
+
+.button:disabled,
+.start:disabled,
+.cancel:disabled {
+  cursor: default;
+  background: var(--tc-unavailable-bg);
+  border-color: var(--tc-border);
+  color: var(--tc-muted);
+}
+
+.prompt {
+  margin: 0 0 12px;
+  font-weight: 500;
+  color: var(--tc-text);
+}
+
+/* The outcome (role=status). Always rendered, even empty, so screen readers announce it when it appears. */
+.status {
   margin: 0;
-  font-size: 14px;
+  font-size: 15px;
+  color: var(--tc-muted-strong);
+}
+
+.status:not(:empty) {
+  margin-top: 12px;
+}
+
+.note {
+  margin: 4px 0 16px;
   color: var(--tc-muted-strong);
 }
