@@ -172,10 +172,10 @@
   color: var(--tc-muted);
 }
 
-.site {
-  display: inline-block;
-  margin-top: 20px;
-  font-size: 16px;
+/* "Show more tags" under the tag list: the 48 px button, centred like the feeds' "Load older casts". */
+.showMore {
+  display: flex;
+  margin: 16px auto 0;
 }
 
 .tagSubtitle {
