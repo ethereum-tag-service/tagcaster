@@ -22,6 +22,7 @@ import { FollowButton } from "@/app/mini/FollowButton";
 import { FollowingHome, NO_FOLLOWS_TITLE, SIGN_IN_COPY } from "@/app/mini/FollowingHome";
 import { NOT_FOUND_COPY, TagNotFound } from "@/app/mini/TagNotFound";
 import { TopTagList, type ListTag } from "@/app/mini/TopTagList";
+import { SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
 import { CLIENT_MESSAGES, createMiniApiClient, createMiniAuthSource } from "@/lib/mini/api-client";
 import type { FollowedTag, FollowingCard } from "@/lib/mini/following";
 
@@ -70,7 +71,9 @@ function host({
   let settle: { approve: () => void; decline: () => void } | null = null;
   const heldPosts: (() => void)[] = [];
   // The host's answer to the next sign-in; a test may change it mid-way.
-  const mode = { signIn };
+  // `older`: what a page after the first is (another with a cursor, the last one, or no feed: a subgraph outage).
+  // `failLists`: how many follow-list reads to answer 503 before answering normally.
+  const mode = { signIn, older: "page" as "page" | "last" | "null", failLists: 0 };
   const getToken = vi.fn(
     () =>
       new Promise<{ token: string }>((resolve, reject) => {
@@ -116,8 +119,17 @@ function host({
         return json(200, { tag, removed: i >= 0 });
       }
       if (path.startsWith("/api/following")) {
+        if (mode.failLists > 0) {
+          mode.failLists--;
+          return json(503, { error: { code: "unavailable", message: "Following is unavailable right now. Try again soon." } });
+        }
         const read = [...server];
-        return json(200, { follows: read, count: read.length, limit: 100, tag: null, feed: { cards: read.map((f) => card(f.tag, [f.tag])), nextCursor: "c1", hiddenDeleted: 0 } });
+        const older = path.includes("cursor=");
+        const feed =
+          older && mode.older === "null"
+            ? null
+            : { cards: read.map((f) => card(older ? `${f.tag}-older` : f.tag, [f.tag])), nextCursor: older && mode.older === "last" ? null : "c1", hiddenDeleted: 0 };
+        return json(200, { follows: read, count: read.length, limit: 100, tag: null, feed });
       }
       return json(200, { follows: server.map((f) => ({ ...f, followedAt: "2026-12-30T00:00:00.000Z" })), count: server.length, limit: 100 });
     },
@@ -394,7 +406,97 @@ describe("Farcaster web, a Follow that signs in but fails", () => {
   });
 });
 
+describe("Farcaster web, a failed Follow does not decide where a later sign-in lands", () => {
+  const LIMIT = { status: 409, code: "limit_reached", message: "You can follow up to 100 tags." };
+
+  it("Follow declined, then the sign-in button: Following (with follows), no title kept under Top tags", async () => {
+    const h = host({ follows: [{ tag: "base", display: "Base" }], signIn: "decline" });
+    home(h);
+    await signedOutShown();
+    fireEvent.click(screen.getByRole("button", { name: "Follow #NFT" }));
+    await waitFor(() => expect(screen.getByText(CLIENT_MESSAGES.sign_in_failed)).toBeTruthy());
+    h.mode.signIn = "approve";
+    signInButton().focus();
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Following" }).getAttribute("aria-selected")).toBe("true"));
+    expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Following" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    // keepIntro is not left on by the declined follow: the Top tags panel has its own (hidden) heading only.
+    expect(screen.queryByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeNull();
+  });
+
+  it("Follow signs in but fails and the reload fails too, then the sign-in button: Following, no new prompt", async () => {
+    const h = host({ follows: [{ tag: "base", display: "Base" }], postError: LIMIT });
+    h.mode.failLists = 1;
+    home(h);
+    await signedOutShown();
+    fireEvent.click(screen.getByRole("button", { name: "Follow #NFT" }));
+    await waitFor(() => expect(screen.getByText(LIMIT.message)).toBeTruthy());
+    await settle();
+    expect(signInButton()).toBeTruthy();
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Following" }).getAttribute("aria-selected")).toBe("true"));
+    expect(h.getToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("sign-in button, then Follow, both on one sign-in that is declined: the message under the button too", async () => {
+    const h = host({ signIn: "hold" });
+    home(h);
+    await signedOutShown();
+    fireEvent.click(signInButton());
+    fireEvent.click(screen.getByRole("button", { name: "Follow #NFT" }));
+    await waitFor(() => expect(h.getToken).toHaveBeenCalledTimes(1));
+    await h.decline();
+    const region = signInButton().parentElement?.querySelector('[role="status"]');
+    await waitFor(() => expect(region?.textContent).toBe(CLIENT_MESSAGES.sign_in_failed));
+    expect(signInButton().getAttribute("aria-busy")).toBeNull();
+    expect(h.calls).toEqual([]);
+  });
+});
+
 describe("Farcaster web, a token that ends mid-visit asks only on a tap", () => {
+  async function pagingSignIn(h: ReturnType<typeof host>) {
+    home(h);
+    await signedOutShown();
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Following" })).toBeTruthy());
+    await settle();
+    h.expire();
+    fireEvent.click(screen.getByRole("button", { name: "Load older casts" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBeTruthy());
+    return screen.getByRole("button", { name: SIGN_IN_COPY });
+  }
+
+  it("paging sign-in whose answer is the last page: the button goes, the Following tab takes focus without scrolling", async () => {
+    const h = host({ follows: [{ tag: "base", display: "Base" }] });
+    const button = await pagingSignIn(h);
+    h.mode.older = "last";
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    try {
+      button.focus();
+      fireEvent.click(button);
+      const tab = screen.getByRole("tab", { name: "Following" });
+      await waitFor(() => expect(document.activeElement).toBe(tab));
+      expect(screen.queryByRole("button", { name: "Load older casts" })).toBeNull();
+      const onTab = focus.mock.contexts.flatMap((el, i) => (el === tab ? [focus.mock.calls[i]] : []));
+      expect(onTab).toEqual([[{ preventScroll: true }]]);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it("paging sign-in answered with no feed (a subgraph outage): the error, focus stays on the button", async () => {
+    const h = host({ follows: [{ tag: "base", display: "Base" }] });
+    const button = await pagingSignIn(h);
+    h.mode.older = "null";
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByText(SUBGRAPH_ERROR_COPY)).toBeTruthy());
+    await settle();
+    expect(screen.getByRole("button", { name: "Load older casts" })).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
   it("the timeline's sign-in button stays (busy) while the sign-in is out; a decline is announced in the same region; success focuses the Following tab", async () => {
     const h = host({ follows: [{ tag: "base", display: "Base" }, { tag: "nft", display: "NFT" }] });
     home(h);

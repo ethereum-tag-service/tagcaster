@@ -257,7 +257,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       if (n !== load.current) return;
       setNow(Date.now());
       // The last page came: the button goes, so the Following tab takes its focus.
-      if (fromButton && result.ok && !result.data.feed?.nextCursor && document.activeElement?.closest("[data-more-sign-in]")) {
+      if (fromButton && result.ok && result.data.feed && !result.data.feed.nextCursor && document.activeElement?.closest("[data-more-sign-in]")) {
         focusTab.current = true;
       }
       setTimeline((current) => {
@@ -309,6 +309,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     signingInRef.current = true;
     setSigningIn(true);
     setSignInMessage(null);
+    // Only a Follow still out keeps the person on the list; one that failed earlier (declined) no longer counts.
+    followedSignedOut.current = pendingRef.current.size > 0;
     const n = ++load.current;
     void loadFollowing(client, { tap: true }).then((result) => {
       signingInRef.current = false;
@@ -402,8 +404,9 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         }
         // Signed out on Farcaster web, the tap may have signed in before the follow failed (the limit, the network):
         // with a token now held, the list loads without asking and the signed-in home shows, the message kept by the
-        // row. Without one (the sign-in itself failed) this returns at once, asks nothing, and the page stays.
-        if (homeRef.current.kind === "signed_out") {
+        // row. Not when the sign-in itself failed: nothing was signed in, and a sign-in from the button that shares it
+        // keeps its own answer (its message, or a late approval within its own time).
+        if (homeRef.current.kind === "signed_out" && result.code !== "sign_in_failed") {
           const n = ++load.current;
           void loadFollowing(client).then((list) => {
             if (n !== load.current || !list.ok || homeRef.current.kind !== "signed_out") return;
@@ -487,7 +490,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   useLayoutEffect(() => {
     if (!focusTab.current) return;
     focusTab.current = false;
-    document.getElementById("home-tab-following")?.focus();
+    // No scroll: the paging button sat at the bottom of the timeline; the page stays where it is.
+    document.getElementById("home-tab-following")?.focus({ preventScroll: true });
   }, [home, timeline]);
 
   // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, keep the list,
