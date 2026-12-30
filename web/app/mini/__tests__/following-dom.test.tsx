@@ -104,6 +104,8 @@ async function choose(display: string) {
 
 afterEach(() => {
   cleanup();
+  // The home keeps its place (tab, rows shown) in history.state; one window serves every test.
+  window.history.replaceState(null, "", "/");
 });
 
 describe("FollowingHome (mounted)", () => {

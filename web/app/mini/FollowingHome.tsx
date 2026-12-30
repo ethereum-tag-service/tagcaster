@@ -15,6 +15,7 @@ import {
   type FollowingResponse,
 } from "@/lib/mini/following";
 import { sendToggle, type FollowAction } from "@/lib/mini/follows";
+import { readHomePlace, writeHomePlace } from "@/lib/mini/home-place";
 import { homeTabParam, miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
@@ -92,6 +93,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   const [tagMessages, setTagMessages] = useState<ReadonlyMap<string, string>>(new Map());
   const [filter, setFilter] = useState<string | null>(null);
   const [tab, setTab] = useState<"following" | "top">("following");
+  // Whether the URL asked for Top tags (`?tab=top`); null until read, once, after mount.
+  const askedTop = useRef<boolean | null>(null);
   // After a first follow from the no-follows home, its title and intro stay under the tabs until the person leaves
   // the Top tags tab, so the list only moves down (by the tabs) and the scroll can make up for it.
   const [keepIntro, setKeepIntro] = useState(false);
@@ -160,6 +163,16 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   useEffect(() => {
     let cancelled = false;
     const n = ++load.current;
+    // `/mini?tab=top` ("See top tags", "Find a tag to follow") asks for Top tags. Read once, never on the server, then
+    // dropped from the URL and kept as this entry's tab: Back to this entry finds the tab chosen since, not the query.
+    if (askedTop.current === null) {
+      askedTop.current = homeTabParam(window.location.search) === "top";
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("tab")) {
+        url.searchParams.delete("tab");
+        writeHomePlace(askedTop.current ? { tab: "top" } : {}, `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
     void (async () => {
       if (!(await client.available())) {
         if (!cancelled) setHome({ kind: "top", message: null });
@@ -174,8 +187,9 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         return;
       }
       applyFirst(result.data);
-      // `/mini?tab=top` ("See top tags", "Find a tag to follow") opens on Top tags; read once, here, never on the server.
-      if (homeTabParam(window.location.search) === "top") setTab("top");
+      // This entry's tab (chosen here before leaving, or asked for by `?tab=top`); the query alone if history is blocked.
+      const placeTab = readHomePlace().tab ?? (askedTop.current ? "top" : undefined);
+      if (placeTab) setTab(placeTab);
       setHome({ kind: "signed_in" });
     })();
     return () => {
@@ -220,6 +234,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   /** A tab chosen by the person. Leaving Top tags drops the kept intro; any change drops the reserved height. */
   const selectTab = (next: "following" | "top") => {
     setTab(next);
+    // Kept in this history entry, so Back to the home opens this tab again.
+    writeHomePlace({ tab: next });
     setReserve(0);
     if (next === "following") setKeepIntro(false);
   };
