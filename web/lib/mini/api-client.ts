@@ -3,17 +3,28 @@
 //
 // Each request carries `Authorization: Bearer <Quick Auth JWT>` from the SDK. The token is never logged, stored or put
 // in a result or message here: the SDK keeps it in memory and reuses it until it expires.
+//
+// Where the token comes from is decided here and only here (tagcaster-88r.51; a stored session can come in at this
+// seam later). On Farcaster web, Quick Auth's getToken() makes Farcaster ask the person to sign in on their phone, so
+// there it is called only for a request the person started with a tap (`tap: true`). Any other request uses the token
+// already in memory, or returns `sign_in_needed` without asking. Mobile clients may ask at any time, as before.
 
-/** The part of the SDK's `quickAuth` used here. The SDK's `sdk.quickAuth` satisfies it (typechecked in MiniAppSdk.tsx). */
-export type MiniAuth = { getToken: () => Promise<{ token: string }> };
+/**
+ * The part of the SDK's `quickAuth` used here, as MiniAppSdk.tsx hands it over. `token`: the token already in memory
+ * and not about to expire, read without asking anyone (the SDK's `quickAuth.token`). `web`: Farcaster web
+ * (lib/mini/bridge.ts hostIsWeb), where sign-in waits for a tap. Without it, the client behaves as on mobile.
+ */
+export type MiniAuth = { getToken: () => Promise<{ token: string }>; readonly token?: string; readonly web?: boolean };
 
 /** Codes added by this client; the API's own codes (lib/follows/api.ts ErrorCode) come through unchanged. */
-export type ClientErrorCode = "outside_farcaster" | "sign_in_failed" | "network" | "timeout" | "bad_response";
+export type ClientErrorCode = "outside_farcaster" | "sign_in_needed" | "sign_in_failed" | "network" | "timeout" | "bad_response";
 
 /** How long one API call (response and body) may take. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 /** How long getToken may take. Longer than a request: the client may ask the person to approve the sign-in. */
 export const SIGN_IN_TIMEOUT_MS = 30_000;
+/** On Farcaster web the person approves on their phone after a tap, which can take longer. */
+export const WEB_SIGN_IN_TIMEOUT_MS = 120_000;
 
 const TIMED_OUT = Symbol("timed out");
 
@@ -29,6 +40,7 @@ export type ApiResult<T> = { ok: true; status: number; data: T } | ApiFailure;
 
 export const CLIENT_MESSAGES: Record<ClientErrorCode, string> = {
   outside_farcaster: "Open Tagcaster in Farcaster to follow tags.",
+  sign_in_needed: "Sign in to see your tags.",
   sign_in_failed: "Farcaster sign-in didn't finish. Try again.",
   network: "Couldn't reach Tagcaster. Check your connection and try again.",
   timeout: "Tagcaster took too long to answer. Try again.",
@@ -65,7 +77,8 @@ export function setMiniAuth(auth: MiniAuth | null): void {
   defaultAuthSource.set(auth);
 }
 
-export type ApiRequest = { method?: "GET" | "POST" | "DELETE"; body?: unknown };
+/** `tap`: the person tapped for this request, so on Farcaster web it may ask them to sign in. */
+export type ApiRequest = { method?: "GET" | "POST" | "DELETE"; body?: unknown; tap?: boolean };
 
 export type MiniApiClient = {
   /** True inside a confirmed Farcaster client (waits for MiniAppSdk to decide). */
@@ -85,19 +98,45 @@ export function createMiniApiClient({
   auth = defaultAuthSource,
   fetch: fetchImpl = (input, init) => fetch(input, init),
 }: { auth?: Pick<MiniAuthSource, "get">; fetch?: FetchLike } = {}): MiniApiClient {
+  // One sign-in at a time: requests that need it while one is out wait for the same one, also after their own wait
+  // timed out (a late approval still lands in the SDK's memory, and no second prompt opens).
+  let signingIn: Promise<{ token: string }> | null = null;
+  const signIn = (handle: MiniAuth) => {
+    if (!signingIn) {
+      const started = Promise.resolve().then(() => handle.getToken());
+      signingIn = started;
+      started
+        .finally(() => {
+          if (signingIn === started) signingIn = null;
+        })
+        .catch(() => {});
+    }
+    return signingIn;
+  };
+
   return {
     available: async () => (await auth.get().catch(() => null)) !== null,
 
-    async request<T>(path: string, { method = "GET", body }: ApiRequest = {}): Promise<ApiResult<T>> {
+    async request<T>(path: string, { method = "GET", body, tap = false }: ApiRequest = {}): Promise<ApiResult<T>> {
       const handle = await auth.get().catch(() => null);
       if (!handle) return clientFailure("outside_farcaster");
-      let token: string;
+      let token: string | undefined;
       try {
-        const got = await within(handle.getToken(), SIGN_IN_TIMEOUT_MS);
-        if (got === TIMED_OUT) return clientFailure("timeout");
-        token = got.token;
+        token = handle.token;
       } catch {
-        return clientFailure("sign_in_failed");
+        token = undefined;
+      }
+      if (typeof token !== "string" || !token) {
+        // Farcaster web: never ask without a tap.
+        if (handle.web && !tap) return clientFailure("sign_in_needed");
+        try {
+          const got = await within(signIn(handle), handle.web ? WEB_SIGN_IN_TIMEOUT_MS : SIGN_IN_TIMEOUT_MS);
+          // A sign-in that did not finish in time reads as one that did not finish.
+          if (got === TIMED_OUT) return clientFailure("sign_in_failed");
+          token = got.token;
+        } catch {
+          return clientFailure("sign_in_failed");
+        }
       }
       if (typeof token !== "string" || !token) return clientFailure("sign_in_failed");
 
