@@ -100,5 +100,5 @@ async function TagFeed({
   const feed = failed
     ? ({ ok: false } as const)
     : await loadFeed("mini tag feed", (refill) => getTagFeed(name, { cursor: refill ?? cursor }), MINI_LINKS);
-  return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} />;
+  return <Feed feed={feed} older={Boolean(cursor)} newestHref={newestHref} emptyCopy={emptyCopy} buttonClassName={styles.feedButton} />;
 }

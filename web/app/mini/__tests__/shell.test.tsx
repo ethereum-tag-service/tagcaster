@@ -25,6 +25,7 @@ import MiniAboutPage from "@/app/mini/about/page";
 import MiniTagNotFound from "@/app/mini/tag/[name]/not-found";
 import { FollowingHome, NO_FOLLOWS_TITLE } from "@/app/mini/FollowingHome";
 import { INFO_LABEL, SEE_TOP_TAGS } from "@/app/mini/MiniShell";
+import mini from "@/app/mini/mini.module.css";
 import { TagNotFoundView } from "@/app/mini/TagNotFound";
 import { TopTagFollow } from "@/app/mini/TopTagFollow";
 import SiteAboutPage from "@/app/(site)/about/page";
@@ -254,6 +255,21 @@ describe("mini type scale", () => {
     expect(rule(card, ".previewSite")).toMatch(/font-size: var\(--tc-card-meta-size, 12px\);/);
     expect(rule(card, ".quoteLink")).toMatch(/font-size: var\(--tc-card-meta-size, 13px\);/);
     expect(rule(read("components/feed/Feed.module.css"), ".button")).toMatch(/min-height: var\(--tc-button-height, 44px\);/);
+  });
+
+  it("the home's timeline buttons and the tag page's feed buttons use the mini type: Inter 16 px, weight 600", async () => {
+    const rule16 = rule(read("app/mini/mini.module.css"), ".main .feedButton");
+    expect(rule16).toMatch(/font-family: inherit;/);
+    expect(rule16).toMatch(/font-size: 16px;/);
+    expect(rule16).toMatch(/font-weight: 600;/);
+    expect(mini.feedButton).toBeTruthy();
+    // Followed tags, no casts: "See top tags".
+    render(<FollowingHome topTags={TOP_LIST} client={fakeClient([BASE]).client} />);
+    const button = await screen.findByRole("button", { name: SEE_TOP_TAGS });
+    expect(button.className.split(" ")).toContain(mini.feedButton);
+    // Feed's default stays as it was: the class is added on the mini side only.
+    expect(rule(read("components/feed/Feed.module.css"), ".button")).toMatch(/font-weight: 500;/);
+    expect(read("components/feed/Feed.module.css")).not.toMatch(/font-size: 16px|font-weight: 600/);
   });
 
   it("the tag page's follow button is full width and 48 px", () => {

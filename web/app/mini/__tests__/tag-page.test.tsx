@@ -38,6 +38,7 @@ import MiniTagPage from "@/app/mini/tag/[name]/page";
 import { SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
 import { FollowButton } from "@/app/mini/FollowButton";
 import { INFO_LABEL, MiniHead } from "@/app/mini/MiniShell";
+import mini from "@/app/mini/mini.module.css";
 import { NO_CASTS_COPY } from "@/app/mini/TagNotFound";
 import { BackToFeed } from "@/components/site/BackToFeed";
 import { MINI_LINKS } from "@/lib/view/link-scheme";
@@ -115,6 +116,16 @@ describe("slim tag page", () => {
     const info = /<a [^>]*aria-label="([^"]*)"[^>]*>/.exec(html);
     expect(info?.[1]).toBe(INFO_LABEL);
     expect(info?.[0]).toContain(`href="${MINI_LINKS.about}"`);
+  });
+
+  it("the feed's page buttons carry the mini app's type (tagcaster-88r.42)", async () => {
+    mocks.loadSubgraph.mockResolvedValue({ ok: true, value: BASE });
+    mocks.loadFeed.mockResolvedValue({ ok: true, value: { cards: [], nextCursor: null } });
+    const tree = await MiniTagPage(props("base"));
+    const tagFeed = elements(tree).find((el) => "failed" in el.props)!;
+    const feed = (await (tagFeed.type as (p: unknown) => Promise<ReactElement<Record<string, unknown>>>)(tagFeed.props)).props;
+    expect(feed.buttonClassName).toBe(mini.feedButton);
+    expect(mini.feedButton).toBeTruthy();
   });
 
   it("the not-found page renders a busy state first, never 'No casts yet' before the follow list is read", () => {

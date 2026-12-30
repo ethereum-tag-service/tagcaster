@@ -75,6 +75,15 @@
   text-decoration: none;
 }
 
+/* Feed's shared page buttons (components/feed/Feed.module.css .button) in the mini app: Inter 16 px, weight 600, as
+   in the mockups. Added by class (Feed's buttonClassName, the home's timeline buttons), never as Feed's default, so the
+   site's buttons keep their computed styles. `.main` raises it above .button, whichever stylesheet loads last. */
+.main .feedButton {
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+}
+
 .title {
   margin: 0 0 12px;
   font-family: var(--tc-font-display);

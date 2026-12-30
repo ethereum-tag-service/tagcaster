@@ -511,7 +511,7 @@ function TimelineView({
       <div className={styles.state} role="alert">
         <h2 className={styles.stateTitle}>{LOAD_FAILED_TITLE}</h2>
         <p className={styles.stateText}>{timeline.message}</p>
-        <button type="button" className={feedStyles.button} onClick={onRetry}>
+        <button type="button" className={`${feedStyles.button} ${mini.feedButton}`} onClick={onRetry}>
           {TRY_AGAIN}
         </button>
       </div>
@@ -529,7 +529,7 @@ function TimelineView({
           <div className={styles.state}>
             <h2 className={styles.stateTitle}>{NO_CASTS_TITLE}</h2>
             <p className={styles.stateText}>{NO_CASTS_COPY}</p>
-            <button type="button" className={feedStyles.button} onClick={onSeeTopTags}>
+            <button type="button" className={`${feedStyles.button} ${mini.feedButton}`} onClick={onSeeTopTags}>
               {SEE_TOP_TAGS}
             </button>
           </div>
@@ -558,7 +558,7 @@ function TimelineView({
         <div className={feedStyles.more}>
           <button
             type="button"
-            className={feedStyles.button}
+            className={`${feedStyles.button} ${mini.feedButton}`}
             onClick={onOlder}
             disabled={more === "loading"}
             aria-busy={more === "loading" || undefined}
