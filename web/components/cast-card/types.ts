@@ -47,4 +47,11 @@ export type CastCardProps = {
   tagHref: (machineName: string) => string;
   taggerHref: string;
   cast: FoundCast | UnavailableCast;
+  /**
+   * Unix ms. When set, times show as a short age ("12m", "1h"), the full UTC time in the `title`; unset, the full UTC
+   * time. Only for cards rendered in the browser (the mini app's Following timeline), so server and client agree.
+   */
+  now?: number;
+  /** "start": the footer links on their own row at the left, 44 px tall (the mini app). Default: right-aligned. */
+  linksAlign?: "start";
 };

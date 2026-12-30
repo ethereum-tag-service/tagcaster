@@ -61,7 +61,7 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
 
   return (
     <main id="main" className={styles.main}>
-      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
+      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Home" />
       <h1 className={`${styles.title} ${styles.tagTitle}`}>{display}</h1>
       <p className={styles.tagSubtitle}>Casts tagged with {display} on Farcaster</p>
       {/* Shown on an outage too: the follow API does not depend on the subgraph. */}

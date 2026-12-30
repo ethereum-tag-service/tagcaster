@@ -6,7 +6,9 @@ import { getTopTags } from "@/lib/subgraph";
 import { hashtag } from "@/lib/view/format";
 import { MINI_LINKS, siteUrl } from "@/lib/view/link-scheme";
 import { loadSubgraph } from "@/lib/view/load";
-import { windowNote } from "@/lib/view/totals";
+import { plural, windowNote } from "@/lib/view/totals";
+import { FollowingHome } from "./FollowingHome";
+import { TopTagFollow } from "./TopTagFollow";
 import styles from "./mini.module.css";
 
 // Rendered per request so a subgraph outage cannot fail `next build`.
@@ -17,16 +19,23 @@ export const metadata: Metadata = { ...miniPageMetadata(SITE_TITLE, "/"), title:
 
 const TOP_TAGS = 20;
 
-/** The mini app's home: the top tags, each opening its slim tag page. */
+/**
+ * The mini app's home. Inside Farcaster with at least one follow it opens on the Following timeline (FollowingHome,
+ * loaded in the browser through the authenticated /api/following); otherwise the top tags, each opening its slim tag
+ * page. The page itself is the same for everyone: nothing personal is rendered on the server.
+ */
 export default function MiniHome() {
   return (
     <main id="main" className={styles.main}>
-      <h1 className={styles.title}>Top tags</h1>
-      <Suspense fallback={<p className={styles.quiet}>Loading tags…</p>}>
-        <TopTags />
-      </Suspense>
+      <FollowingHome
+        topTags={
+          <Suspense fallback={<p className={styles.quiet}>Loading tags…</p>}>
+            <TopTags />
+          </Suspense>
+        }
+      />
       <a href={siteUrl("/")} className={styles.site}>
-        Full feed on tagcaster.app
+        Full feed on tagcaster.app <span aria-hidden="true">↗</span>
       </a>
     </main>
   );
@@ -44,10 +53,8 @@ async function TopTags() {
         {top.value.tags.map((t) => (
           <li key={t.id}>
             <a href={MINI_LINKS.tagHref(t.machineName)}>{hashtag(t.display)}</a>
-            <span className={styles.count}>
-              {t.recordCount}
-              <span className="sr-only">{t.recordCount === 1 ? " record" : " records"}</span>
-            </span>
+            <span className={styles.count}>{plural(t.recordCount, "record", "records")}</span>
+            <TopTagFollow tag={{ display: t.display.replace(/^#/, ""), machineName: t.machineName }} />
           </li>
         ))}
       </ol>
