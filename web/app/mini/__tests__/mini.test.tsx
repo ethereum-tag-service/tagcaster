@@ -2,11 +2,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+// The home's tag list reads the subgraph; the home test only needs to see where it goes.
+vi.mock("@/app/mini/TopTags", () => ({ TopTags: () => <p data-testid="tag-list">tag list</p> }));
 
 import MiniLayout, { metadata as layoutMetadata } from "@/app/mini/layout";
 import { MiniAppSdk } from "@/app/mini/MiniAppSdk";
 import MiniAboutPage, { metadata as aboutMetadata } from "@/app/mini/about/page";
-import { metadata as homeMetadata } from "@/app/mini/page";
+import MiniHome, { metadata as homeMetadata } from "@/app/mini/page";
 import { generateMetadata as tagMetadata } from "@/app/mini/tag/[name]/page";
 import SiteAboutPage, { metadata as siteAboutMetadata } from "@/app/(site)/about/page";
 import { AboutArticle } from "@/components/site/AboutArticle";
@@ -41,6 +43,13 @@ describe("mini app metadata", () => {
     expect(homeMetadata.robots).toEqual({ index: false });
     expect(homeMetadata.alternates?.canonical).toBe("/");
     expect(homeMetadata.title).toEqual({ absolute: "Tagcaster" });
+  });
+
+  it("home: the tag list, and no link out to the site's feed (tagcaster-88r.45)", () => {
+    const html = renderToStaticMarkup(<MiniHome />);
+    expect(html).toContain('data-testid="tag-list"');
+    expect(html).not.toContain("Full feed");
+    expect(html).not.toMatch(/href="https?:\/\/[^"]*tagcaster\.app/);
   });
 
   it("about: noindex, canonical to the site's /about, same description", () => {
