@@ -13,7 +13,7 @@ export const metadata: Metadata = miniPageMetadata("About", "/about", undefined,
 export default function MiniAboutPage() {
   return (
     <main id="main" className={styles.main}>
-      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
+      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Home" />
       <div className={styles.feed}>
         <AboutArticle miniApp topTagsHref={MINI_LINKS.home} deleteControl={<DeleteMyData />} />
       </div>
