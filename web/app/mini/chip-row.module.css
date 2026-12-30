@@ -58,6 +58,15 @@
     background: var(--tc-chip-bg);
   }
 
+  /* Nothing more on this side: kept under the pointer, inert, until the pointer leaves. */
+  .held,
+  .held:hover {
+    background: var(--tc-card);
+    color: var(--tc-muted);
+    opacity: 0.5;
+    cursor: default;
+  }
+
   /* The row bleeds 16 px past the content edge; the arrows sit 8 px in from the row's edge. */
   .prev {
     left: -8px;

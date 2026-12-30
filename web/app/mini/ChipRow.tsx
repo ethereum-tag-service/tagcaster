@@ -34,6 +34,8 @@ export function ChipRow({
 }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState<Edges>({ start: false, end: false });
+  // The arrow under the mouse pointer, if any.
+  const [hover, setHover] = useState<"prev" | "next" | null>(null);
 
   const update = useCallback(() => {
     const row = rowRef.current;
@@ -59,12 +61,17 @@ export function ChipRow({
     if (delta !== 0) scrollRow(row, row.scrollLeft + delta);
   }, []);
 
-  // Pills added or removed (follow, unfollow, pending) and size changes: recompute the ends.
+  // Size changes: recompute the ends. Pills added or removed (follow, unfollow, pending, a failed unfollow putting a
+  // pill back, the chosen pill's ×): recompute, and bring the pressed pill clear of the ends if it is out of view.
   useEffect(() => {
     const row = rowRef.current;
     if (!row) return;
     update();
-    const mutations = typeof MutationObserver === "undefined" ? null : new MutationObserver(update);
+    const changed = () => {
+      update();
+      reveal(row.querySelector('[aria-pressed="true"]'));
+    };
+    const mutations = typeof MutationObserver === "undefined" ? null : new MutationObserver(changed);
     mutations?.observe(row, { childList: true, subtree: true, characterData: true });
     const resize = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     resize?.observe(row);
@@ -72,7 +79,7 @@ export function ChipRow({
       mutations?.disconnect();
       resize?.disconnect();
     };
-  }, [update]);
+  }, [update, reveal]);
 
   // The pressed pill changed: bring it clear of the ends.
   useEffect(() => {
@@ -96,29 +103,31 @@ export function ChipRow({
       >
         {children}
       </div>
-      {/* Mouse only: no focus on click (mouse down), not in the tab order, not announced. */}
-      <button
-        type="button"
-        className={`${styles.arrow} ${styles.prev}`}
-        hidden={!edges.start}
-        tabIndex={-1}
-        aria-hidden="true"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => page(-1)}
-      >
-        ‹
-      </button>
-      <button
-        type="button"
-        className={`${styles.arrow} ${styles.next}`}
-        hidden={!edges.end}
-        tabIndex={-1}
-        aria-hidden="true"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => page(1)}
-      >
-        ›
-      </button>
+      {(["prev", "next"] as const).map((side) => {
+        const more = side === "prev" ? edges.start : edges.end;
+        // The end reached under the pointer: the arrow stays where it is, inert, until the pointer leaves it, so the
+        // next click at that spot can't land on the pill beneath (the chosen pill's ×).
+        const held = !more && hover === side;
+        return (
+          // Mouse only: no focus on click (mouse down), not in the tab order, not announced.
+          <button
+            key={side}
+            type="button"
+            className={`${styles.arrow} ${styles[side]}${held ? ` ${styles.held}` : ""}`}
+            hidden={!more && !held}
+            tabIndex={-1}
+            aria-hidden="true"
+            onPointerEnter={() => setHover(side)}
+            onPointerLeave={() => setHover((h) => (h === side ? null : h))}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (more) page(side === "prev" ? -1 : 1);
+            }}
+          >
+            {side === "prev" ? "‹" : "›"}
+          </button>
+        );
+      })}
     </div>
   );
 }

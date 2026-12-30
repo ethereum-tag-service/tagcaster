@@ -402,25 +402,25 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
             <button ref={allRef} type="button" className={styles.chip} aria-pressed={filter === null} onClick={() => choose(null)}>
               All
             </button>
-            {shown.map((f) =>
-              f.tag === filter ? (
-                // The chosen chip carries the ×: unfollow is one tap from the tag being looked at, never from the others.
-                <span key={f.tag} className={`${styles.chip} ${styles.chosen}`}>
-                  <button type="button" className={styles.chipLabel} aria-pressed onClick={() => choose(f.tag)}>
-                    #{f.display}
-                  </button>
-                  <button type="button" className={styles.unfollow} aria-label={`Unfollow #${f.display}`}
+            {shown.map((f) => (
+              // One element per tag, chosen or not, with its label button always mounted: choosing a pill by keyboard
+              // keeps focus on it. The chosen pill adds the ×: unfollow is one tap from the tag being looked at.
+              <span key={f.tag} className={`${styles.chip} ${styles.tagChip}${f.tag === filter ? ` ${styles.chosen}` : ""}`}>
+                <button type="button" className={styles.chipLabel} aria-pressed={f.tag === filter} onClick={() => choose(f.tag)}>
+                  #{f.display}
+                </button>
+                {f.tag === filter ? (
+                  <button
+                    type="button"
+                    className={styles.unfollow}
+                    aria-label={`Unfollow #${f.display}`}
                     onClick={() => toggle({ display: f.display, machineName: f.tag }, "unfollow", "chip")}
                   >
                     <span aria-hidden="true">×</span>
                   </button>
-                </span>
-              ) : (
-                <button key={f.tag} type="button" className={styles.chip} aria-pressed={false} onClick={() => choose(f.tag)}>
-                  #{f.display}
-                </button>
-              ),
-            )}
+                ) : null}
+              </span>
+            ))}
           </ChipRow>
           {/* Always rendered, so a failed unfollow is announced when its message appears. */}
           <p className={styles.message} role="status" aria-live="polite">

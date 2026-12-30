@@ -149,4 +149,73 @@ describe("ChipRow (mounted)", () => {
     pill.focus();
     expect(scrollTo).toHaveBeenLastCalledWith({ left: 420 - (400 - CHIP_ROW_EDGE), behavior: "smooth" });
   });
+
+  it("the end reached under the pointer: the arrow stays, inert, until the pointer leaves; then it is gone", () => {
+    const { row, prev, next } = mount(12);
+    const m = metrics(row, { width: 400, content: 1200, left: 700 });
+    fireEvent.scroll(row);
+    const scrollTo = vi.fn();
+    row.scrollTo = scrollTo as unknown as typeof row.scrollTo;
+    fireEvent.pointerEnter(next);
+    m.scrollTo(800);
+    expect(next.hidden).toBe(false);
+    expect(next.className.split(" ")).toHaveLength(3);
+    for (let i = 0; i < 10; i++) fireEvent.click(next);
+    expect(scrollTo).not.toHaveBeenCalled();
+    fireEvent.pointerLeave(next);
+    expect(next.hidden).toBe(true);
+    // The other arrow is unaffected, and works.
+    expect(prev.hidden).toBe(false);
+    fireEvent.click(prev);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("an arrow with more to scroll is not held: hovering it changes nothing", () => {
+    const { row, next } = mount(12);
+    metrics(row, { width: 400, content: 1200, left: 300 });
+    fireEvent.scroll(row);
+    fireEvent.pointerEnter(next);
+    expect(next.className.split(" ")).toHaveLength(2);
+    fireEvent.pointerLeave(next);
+    expect(next.hidden).toBe(false);
+  });
+
+  it("the pressed pill put back out of view (a failed unfollow) is scrolled into view; focus stays where it is", async () => {
+    const row12 = (withPressed: boolean) => (
+      <ChipRow className="row" label="Tags you follow" chosen="tag11">
+        <button type="button" aria-pressed={false}>
+          All
+        </button>
+        {Array.from({ length: 10 }, (_, i) => (
+          <button key={i} type="button" aria-pressed={false}>{`#tag${i + 1}`}</button>
+        ))}
+        {withPressed ? (
+          <span key="tag11">
+            <button type="button" aria-pressed>
+              #tag11
+            </button>
+          </span>
+        ) : null}
+      </ChipRow>
+    );
+    const view = render(row12(true));
+    const row = screen.getByRole("group", { name: "Tags you follow" });
+    metrics(row, { width: 400, content: 1300 });
+    const scrollTo = vi.fn();
+    row.scrollTo = scrollTo as unknown as typeof row.scrollTo;
+    // The row is 400 wide; #tag11's pill sits far to the right, out of view.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this === row) return { left: 0, right: 400 } as DOMRect;
+      if (this.tagName === "SPAN" && this.textContent === "#tag11") return { left: 1100, right: 1180 } as DOMRect;
+      return { left: 0, right: 0 } as DOMRect;
+    });
+    const other = screen.getByRole("button", { name: "#tag2" });
+    other.focus();
+    scrollTo.mockClear();
+
+    view.rerender(row12(false));
+    view.rerender(row12(true));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalledWith({ left: 1180 - (400 - CHIP_ROW_EDGE), behavior: "smooth" }));
+    expect(document.activeElement).toBe(other);
+  });
 });
