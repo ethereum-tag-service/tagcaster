@@ -34,7 +34,8 @@ describe("windowNote", () => {
     expect(windowNote({ windowSize: 122, complete: true })).toBeNull();
   });
   it("names the window size otherwise", () => {
-    expect(windowNote({ windowSize: 1000, complete: false })).toBe("In the last 1,000 records");
+    expect(windowNote({ windowSize: 1000, complete: false })).toBe("In the last 1,000 casts");
+    expect(windowNote({ windowSize: 1, complete: false })).toBe("In the last 1 cast");
   });
 });
 

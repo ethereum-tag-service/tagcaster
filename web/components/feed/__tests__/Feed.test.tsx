@@ -24,6 +24,7 @@ describe("Feed", () => {
     expect(EMPTY_COPY).toBe("No casts yet.");
     expect(NO_OLDER_COPY).toBe("No older casts.");
     expect(hiddenDeletedCopy(2)).toContain("records");
+    expect(render(<FeedSkeleton />)).toContain("Loading casts…");
   });
 
   it("renders the error state as an alert", () => {
@@ -39,9 +40,9 @@ describe("Feed", () => {
     );
     expect(
       render(
-        <Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older={false} newestHref="/" emptyCopy="No Tagcaster records for #x." />,
+        <Feed feed={{ ok: true, value: { cards: [], nextCursor: null } }} older={false} newestHref="/" emptyCopy="No Tagcaster casts for #x." />,
       ),
-    ).toContain("No Tagcaster records for #x.");
+    ).toContain("No Tagcaster casts for #x.");
   });
 
   it("says there are no older records on an empty cursor page, with a link back", () => {

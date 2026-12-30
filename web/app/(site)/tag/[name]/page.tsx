@@ -110,7 +110,7 @@ export default async function TagPage({ params, searchParams }: Props) {
             name={name}
             cursor={cursor}
             newestHref={tagHref(info?.machineName ?? name)}
-            emptyCopy={`No Tagcaster records for ${display}.`}
+            emptyCopy={`No Tagcaster casts for ${display}.`}
             failed={!tag.ok}
           />
         </Suspense>
@@ -172,7 +172,7 @@ async function TagCount({ tagId }: { tagId: string }) {
   if (count === undefined) return null;
   return (
     <div>
-      <dt>Records</dt>
+      <dt>Casts</dt>
       <dd>{count.toLocaleString("en-US")}</dd>
     </div>
   );

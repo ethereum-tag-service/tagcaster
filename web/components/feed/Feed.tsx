@@ -73,7 +73,7 @@ export function Feed({ feed, older, newestHref, emptyCopy = EMPTY_COPY, buttonCl
 export function FeedSkeleton({ count = 4 }: { count?: number }) {
   return (
     <div aria-busy="true" aria-live="polite">
-      <span className="sr-only">Loading records…</span>
+      <span className="sr-only">Loading casts…</span>
       <div className={styles.list}>
         {Array.from({ length: count }, (_, i) => (
           <CastCardSkeleton key={i} />
