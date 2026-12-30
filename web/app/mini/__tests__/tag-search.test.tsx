@@ -134,6 +134,29 @@ describe("the field and the list", () => {
     expect(screen.getByText("7 tags")).toBeTruthy();
   });
 
+  it("Enter (the keyboard's Search key) leaves the field so the keyboard closes; the search stays", () => {
+    render(<TopTagList tags={TAGS} />);
+    const input = field();
+    input.focus();
+    type("bit");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(document.activeElement).not.toBe(input);
+    expect(input.value).toBe("bit");
+    expect(names()).toEqual(["#bitcoin", "#BitArt", "#orbit", "#habits"]);
+  });
+
+  it("Enter while an IME is composing stays in the field", () => {
+    render(<TopTagList tags={TAGS} />);
+    const input = field();
+    input.focus();
+    type("bit");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(document.activeElement).toBe(input);
+    // Other keys never leave the field.
+    fireEvent.keyDown(input, { key: "a" });
+    expect(document.activeElement).toBe(input);
+  });
+
   it("20 matching rows, then 'Show more tags'; a changed search starts at 20 again", () => {
     render(<TopTagList tags={tagsOf(120)} />);
     // tag1, tag10-tag19, tag100-tag120: 32 names start with "tag1"; none contains it further in.

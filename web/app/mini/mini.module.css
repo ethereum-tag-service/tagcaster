@@ -39,6 +39,12 @@
   right: 4px;
 }
 
+/* A title row directly above the tag search ("Follow a tag", also when kept under the tabs after a first follow):
+   12 px to the field, as in the 88r.49 mockup. The title's own bottom margin is absorbed by the 48 px row. */
+.headGap {
+  margin-bottom: 12px;
+}
+
 .head > h1 {
   margin: 0;
   min-width: 0;

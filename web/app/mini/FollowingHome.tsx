@@ -518,7 +518,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           <>
             {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
             {/* The first row, or under the tabs after a first follow. */}
-            <MiniHead info={false} top={!hasFollows}>
+            {/* The gap above the search field is on this row, the same element before and after a first follow. */}
+            <MiniHead info={false} top={!hasFollows} className={mini.headGap}>
               <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
                 {NO_FOLLOWS_TITLE}
               </h1>

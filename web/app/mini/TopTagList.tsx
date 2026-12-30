@@ -194,6 +194,11 @@ export function TopTagList({ tags }: { tags: ListTag[] }) {
           maxLength={MAX_QUERY_LENGTH}
           value={raw}
           onChange={(event) => search(event.target.value)}
+          // Enter (the phone keyboard's "Search" key): close the keyboard so the results show; the search stays.
+          // Not while an IME is composing, where Enter picks the text.
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
+          }}
         />
         {raw ? (
           <button type="button" className={styles.searchClear} aria-label={CLEAR_SEARCH} onClick={clear}>
