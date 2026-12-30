@@ -15,11 +15,17 @@ vi.mock("@/lib/subgraph", async (importOriginal) => ({
     throw new Error("subgraph down");
   }),
 }));
+// The cards as they are, made to throw in the render-failure tests.
+vi.mock("@/lib/og-card", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/lib/og-card")>();
+  return { ...original, TagCard: vi.fn(original.TagCard), SiteCard: vi.fn(original.SiteCard) };
+});
 
 import { GET as tagOg } from "@/app/(site)/tag/[name]/og/route";
 import { GET as tagMiniAppOg } from "@/app/(site)/tag/[name]/og/miniapp/route";
 import { GET as siteOg } from "@/app/og/route";
 import { after } from "next/server";
+import { SiteCard, TagCard } from "@/lib/og-card";
 import { getAllTags, getTag, type AllTags, type TagInfo } from "@/lib/subgraph";
 import { LINK_PREVIEW_LINE, TAGLINES } from "@/lib/tag-card-layout";
 import { SUBGRAPH_DEADLINE_MS, tagCardContent, type TagCardContent } from "@/lib/tag-og-image";
@@ -255,5 +261,55 @@ describe("tag card content", () => {
     expect(mini.status).toBe(200);
     expect(mini.headers.get("cache-control")).toBe(MINUTE);
     expect(await pngSize(mini)).toMatchObject({ width: 1200, height: 800 });
+  }, 30_000);
+});
+
+describe("tag card images when drawing fails", () => {
+  it("draws the site card, cached for a minute, when the tag card fails to draw", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
+    // E.g. a fallback font next/og cannot read (Arabic).
+    vi.mocked(TagCard).mockImplementation(() => {
+      throw new Error("lookupType: 5 - substFormat: 3 is not yet supported");
+    });
+    const og = await tagOg(new Request("https://x/tag/gm/og?v=2"), ctx("gm"));
+    expect(og.status).toBe(200);
+    expect(og.headers.get("content-type")).toBe("image/png");
+    expect(og.headers.get("cache-control")).toBe(MINUTE);
+    expect(await digest(og)).toBe(await digest(await siteOg()));
+
+    const mini = await tagMiniAppOg(new Request("https://x/tag/gm/og/miniapp?v=2"), ctx("gm"));
+    expect(mini.status).toBe(200);
+    expect(mini.headers.get("cache-control")).toBe(MINUTE);
+    expect(await pngSize(mini)).toMatchObject({ width: 1200, height: 800 });
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining("[viewer] tag card render: lookupType: 5"));
+  }, 30_000);
+
+  it("fails the request, with no day-long cache header, when the site card fails to draw too", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
+    vi.mocked(TagCard).mockImplementation(() => {
+      throw new Error("tag card broken");
+    });
+    vi.mocked(SiteCard).mockImplementation(() => {
+      throw new Error("site card broken");
+    });
+    // The route throws instead of answering: no response, so no cache header of ours (Next.js answers 500).
+    await expect(tagOg(new Request("https://x/tag/gm/og?v=2"), ctx("gm"))).rejects.toThrow("site card broken");
+    await expect(tagMiniAppOg(new Request("https://x/tag/gm/og/miniapp"), ctx("gm"))).rejects.toThrow(
+      "site card broken",
+    );
+  }, 30_000);
+
+  it("draws the site card for a missing tag; when that fails, the request fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getTag).mockResolvedValue(null);
+    vi.mocked(getAllTags).mockResolvedValue(allTags({}));
+    vi.mocked(SiteCard).mockImplementation(() => {
+      throw new Error("site card broken");
+    });
+    await expect(tagOg(new Request("https://x/tag/notatag/og"), ctx("notatag"))).rejects.toThrow("site card broken");
   }, 30_000);
 });

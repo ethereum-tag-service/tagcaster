@@ -122,8 +122,10 @@ const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=H
 /** A cluster drawn as one emoji image: a pictograph or a flag (regional indicators). */
 const EMOJI_RE = /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
 /**
- * A keycap (1️⃣: digit, U+FE0F, U+20E3). next/og does not draw it as an emoji: it draws the digit and a
- * missing-glyph box for each of the other two characters.
+ * A keycap (1️⃣: digit, U+FE0F, U+20E3). next/og (16.4) recognizes it as an emoji and fetches its image, but
+ * draws the image only when the keycap starts the text; after other characters (always so on the first line,
+ * which starts with "#") it draws the digit and a missing-glyph box for each of the other two characters. The
+ * measure is that wider form, which also covers a later line that starts with a keycap (drawn as a 1.2 em image).
  */
 const KEYCAP_RE = /\u{20E3}/u;
 /** Marks that take no width of their own (nonspacing, enclosing); spacing marks (Mc) do. */

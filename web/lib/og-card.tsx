@@ -182,6 +182,8 @@ const TAG_CARD_HEADER = 64;
 const TAG_CARD_HEADER_GAP = 45;
 const TAG_LINE_HEIGHT = 1.02;
 const TAGLINE_LINE_HEIGHT = 1.2;
+/** How far the tag's clip reaches into each 72 px side margin. */
+const CLIP_BLEED = 48;
 
 /** The box a tag card's name gets (`layoutTag`): what is left between the header and the tagline, less the chip. */
 export function tagCardBox(kind: TagCardKind, hasChip: boolean): TagBox {
@@ -310,7 +312,9 @@ export function TagCard({
         {/*
           The chip and the tag, clipped to the space between the header and the tagline: the tag is measured to fit,
           and this is the guard for a glyph wider than its measure. The tagline's gap is padding, inside the clip,
-          so descenders still show.
+          so descenders still show. The clip reaches CLIP_BLEED px into each side margin (negative margin, equal
+          padding, so nothing moves): the tag is pulled left for its "#", and a letter such as A, V, W or j on a
+          later line reaches past the text edge.
         */}
         <div
           style={{
@@ -318,7 +322,8 @@ export function TagCard({
             flexDirection: "column",
             justifyContent: "flex-end",
             flexGrow: 1,
-            paddingBottom: g.lineGap,
+            margin: `0 -${CLIP_BLEED}px`,
+            padding: `0 ${CLIP_BLEED}px ${g.lineGap}px`,
             overflow: "hidden",
           }}
         >

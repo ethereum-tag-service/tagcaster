@@ -124,7 +124,7 @@ describe("fonts", () => {
     const advance = await displayAdvance();
     expect(advance("🎉")).toBe(1.2);
     expect(advance("🇻🇳")).toBe(1.2);
-    // A keycap is drawn as its digit and two missing-glyph boxes, not as an emoji.
+    // A keycap after other characters is drawn as its digit and two missing-glyph boxes, wider than its emoji.
     expect(advance("1\uFE0F\u20E3")).toBeCloseTo(advance("1") + 2 * 1.02, 6);
     // A spacing mark takes room; only nonspacing and enclosing marks take none.
     expect(advance("\u0903")).toBe(1.02);
