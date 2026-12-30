@@ -23,7 +23,7 @@ import { FollowingHome, NO_FOLLOWS_TITLE, SEE_TOP_TAGS, SIGN_IN_COPY } from "@/a
 import { NO_CASTS_COPY as NO_CASTS_COPY_TAG, NOT_FOUND_COPY, TagNotFound } from "@/app/mini/TagNotFound";
 import { TopTagList, type ListTag } from "@/app/mini/TopTagList";
 import { SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
-import { CLIENT_MESSAGES, createMiniApiClient, createMiniAuthSource } from "@/lib/mini/api-client";
+import { CLIENT_MESSAGES, createMiniApiClient, createMiniAuthSource, REQUEST_TIMEOUT_MS } from "@/lib/mini/api-client";
 import type { FollowedTag, FollowingCard } from "@/lib/mini/following";
 
 afterEach(() => {
@@ -73,7 +73,8 @@ function host({
   // The host's answer to the next sign-in; a test may change it mid-way.
   // `older`: what a page after the first is (another with a cursor, the last one, or no feed: a subgraph outage).
   // `failLists`: how many follow-list reads to answer 503 before answering normally.
-  const mode = { signIn, older: "page" as "page" | "last" | "null", failLists: 0 };
+  // `failFollows` / `hangFollows`: how many GET /api/follows to answer 503, or never answer, before answering normally.
+  const mode = { signIn, older: "page" as "page" | "last" | "null", failLists: 0, failFollows: 0, hangFollows: 0 };
   const getToken = vi.fn(
     () =>
       new Promise<{ token: string }>((resolve, reject) => {
@@ -130,6 +131,14 @@ function host({
             ? null
             : { cards: read.map((f) => card(older ? `${f.tag}-older` : f.tag, [f.tag])), nextCursor: older && mode.older === "last" ? null : "c1", hiddenDeleted: 0 };
         return json(200, { follows: read, count: read.length, limit: 100, tag: null, feed });
+      }
+      if (mode.failFollows > 0) {
+        mode.failFollows--;
+        return json(503, { error: { code: "unavailable", message: "Follows are unavailable right now. Try again soon." } });
+      }
+      if (mode.hangFollows > 0) {
+        mode.hangFollows--;
+        return new Promise<Response>(() => {});
       }
       return json(200, { follows: server.map((f) => ({ ...f, followedAt: "2026-12-30T00:00:00.000Z" })), count: server.length, limit: 100 });
     },
@@ -681,6 +690,47 @@ describe("Farcaster web, the tag page, the tag not-found and the info page", () 
       await waitFor(() => expect(screen.getByText(CLIENT_MESSAGES.sign_in_failed)).toBeTruthy());
       expect(signInButton().getAttribute("aria-busy")).toBeNull();
       expect(h.calls).toEqual([]);
+    });
+
+    it("a 503 reading the list after the tap: the button stays with the message; a second tap reads it with no second sign-in", async () => {
+      const h = host({ follows: [{ tag: "base", display: "Base" }] });
+      h.mode.failFollows = 1;
+      open(h);
+      await signedOutShown();
+      signInButton().focus();
+      fireEvent.click(signInButton());
+      await waitFor(() => expect(screen.getByText("Follows are unavailable right now. Try again soon.")).toBeTruthy());
+      expect(screen.queryByText(NOT_FOUND_COPY)).toBeNull();
+      expect(signInButton().getAttribute("aria-busy")).toBeNull();
+      expect(document.activeElement).toBe(signInButton());
+      fireEvent.click(signInButton());
+      await waitFor(() => expect(screen.getByText(NO_CASTS_COPY_TAG)).toBeTruthy());
+      expect(h.getToken).toHaveBeenCalledTimes(1);
+      expect(h.calls.map((c) => `${c.method} ${c.path}`)).toEqual(["GET /api/follows", "GET /api/follows"]);
+    });
+
+    it("a timeout reading the list after the tap: the button stays with the message; a second tap reads it with no second sign-in", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const h = host({ follows: [{ tag: "base", display: "Base" }] });
+        h.mode.hangFollows = 1;
+        open(h);
+        await signedOutShown();
+        fireEvent.click(signInButton());
+        await waitFor(() => expect(h.calls).toHaveLength(1));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+        });
+        await waitFor(() => expect(screen.getByText(CLIENT_MESSAGES.timeout)).toBeTruthy());
+        expect(screen.queryByText(NOT_FOUND_COPY)).toBeNull();
+        expect(signInButton().getAttribute("aria-busy")).toBeNull();
+        fireEvent.click(signInButton());
+        await waitFor(() => expect(screen.getByText(NO_CASTS_COPY_TAG)).toBeTruthy());
+        expect(h.getToken).toHaveBeenCalledTimes(1);
+        expect(h.calls).toHaveLength(2);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("while the sign-in is out the button stays mounted and busy; a second tap does not ask again", async () => {

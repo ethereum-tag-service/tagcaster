@@ -21,7 +21,8 @@ export type TagNotFoundState =
   | { kind: "no_casts"; tag: NotFoundTag; view: FollowView }
   /**
    * Farcaster web, not signed in (no stored session, nothing in memory), so whether the person follows the tag is not
-   * known: the tag and the sign-in button (tagcaster-88r.52). `message`: the last sign-in that did not finish.
+   * known: the tag and the sign-in button (tagcaster-88r.52). `message`: the last tap's failure (a sign-in that did not
+   * finish, or the follow list not read after it); the button tries again.
    */
   | { kind: "sign_in"; tag: NotFoundTag; message: string | null; busy: boolean };
 

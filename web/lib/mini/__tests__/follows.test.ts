@@ -64,6 +64,19 @@ describe("loadFollowView (what runs after the page is shown)", () => {
     const { client } = fakeClient(() => json(503, { error: { code: "unavailable", message: "Follows are unavailable right now." } }));
     expect(await loadFollowView(client, "base")).toEqual({ kind: "unavailable", message: "Follows are unavailable right now." });
   });
+
+  it("after a tap (tagcaster-88r.52), a failed read keeps the sign-in state with the message, so the button tries again", async () => {
+    for (const [status, code] of [
+      [503, "unavailable"],
+      [429, "rate_limited"],
+    ] as const) {
+      const { client, calls } = fakeClient(() => json(status, { error: { code, message: `${code} message` } }));
+      expect(await loadFollowView(client, "base", { tap: true })).toEqual({ ...ready(false), message: `${code} message`, signedOut: true });
+      expect(calls).toEqual([{ method: "GET", path: "/api/follows", body: undefined }]);
+    }
+    const { client: outside } = fakeClient(() => json(200, LIST), false);
+    expect(await loadFollowView(outside, "base", { tap: true })).toEqual({ kind: "outside" });
+  });
 });
 
 describe("toggle: optimistic, reverted with a message on failure", () => {

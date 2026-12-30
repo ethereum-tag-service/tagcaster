@@ -19,7 +19,8 @@ export type FollowView =
   | { kind: "unavailable"; message: string }
   /**
    * `display`: the tag as first followed, when followed. `message`: the last failure, until the next click.
-   * `signedOut`: Farcaster web, not signed in, so the list was not read (shown as not followed).
+   * `signedOut`: Farcaster web, not signed in, so the list was not read (shown as not followed); after a tap
+   * (loadFollowView's `tap`), also a read that failed, so the sign-in button can try again.
    */
   | { kind: "ready"; followed: boolean; pending: boolean; display: string | null; message: string | null; signedOut?: boolean };
 
@@ -39,7 +40,7 @@ export function followKey(tag: string): string {
  * the server keeps a tag already followed as followed. A stored session (tagcaster-88r.52) reads the list as signed in.
  *
  * `tap`: the person tapped a sign-in button for this read, so on Farcaster web it may ask them to sign in. A sign-in
- * that did not finish is still `signedOut`, with its message.
+ * that did not finish, or a list that could not be read after it, is still `signedOut`, with the failure's message.
  */
 export async function loadFollowView(client: MiniApiClient, machineName: string, { tap = false }: { tap?: boolean } = {}): Promise<FollowView> {
   if (!(await client.available())) return { kind: "outside" };
@@ -47,7 +48,10 @@ export async function loadFollowView(client: MiniApiClient, machineName: string,
   if (!list.ok && list.code === "sign_in_needed") {
     return { kind: "ready", followed: false, pending: false, display: null, message: null, signedOut: true };
   }
-  if (!list.ok && tap && list.code === "sign_in_failed") {
+  // After a tap, any failure (the sign-in, or reading the list: 503, 429, timeout, network) keeps the sign-in button
+  // with the failure's message, so the same button tries again (with the session or the JWT now held: no second
+  // prompt). Without a tap, a failure is `unavailable` as before.
+  if (!list.ok && tap && list.code !== "outside_farcaster") {
     return { kind: "ready", followed: false, pending: false, display: null, message: list.message, signedOut: true };
   }
   if (!list.ok) return list.code === "outside_farcaster" ? { kind: "outside" } : { kind: "unavailable", message: list.message };
