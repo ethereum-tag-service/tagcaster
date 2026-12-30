@@ -138,6 +138,8 @@ Add a bd comment on the release bead with the promoted SHA and deployment id, an
 
 Promote the previous deployment: find its id with step 1 (or from the bead comment of the last release), then run step 3 with that id. Record it the same way. Migrations are additive, so the previous deployment runs on the migrated schema; nothing is migrated down.
 
+Sign-in sessions (`tagcaster-88r.52`, migration `0002`): a deployment from before it does not delete a person's `sessions` rows in "delete my data". After a rollback past that release, clear the table (`DELETE FROM sessions;` in the production store) before promoting that release or a later one again; everyone on Farcaster web just signs in once more.
+
 ### Website database migrations
 
 The viewer has its own Postgres on Neon (Vercel Marketplace), not the processor's database. There are two Neon stores, both with env prefix `DATABASE`, sensitive values and branching off:

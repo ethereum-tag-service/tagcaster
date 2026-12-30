@@ -8,11 +8,14 @@ import styles from "./about.module.css";
 /** The about page's meta description (site and mini app). */
 export const ABOUT_DESCRIPTION = "Follow hashtags on Farcaster: how Tagcaster works and what it stores.";
 
-/** "Your data", first paragraph. Owner-approved (2026-12-30, tagcaster-88r.41); the mini app and the site end differently. */
+/**
+ * "Your data", first paragraph. Owner-approved (2026-12-30, tagcaster-88r.41; the sign-in sentence, owner-approved
+ * 2026-12-30, tagcaster-88r.52: the 30-day session on Farcaster web); the mini app and the site end differently.
+ */
 export const YOUR_DATA_MINI =
-  "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and when you first followed one. Delete it here any time.";
+  "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and when you first followed one. On the web, it also keeps you signed in for 30 days. Delete it here any time.";
 export const YOUR_DATA_SITE =
-  "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and when you first followed one. Delete it any time from the info page in the mini app.";
+  "Your follows are private. To show you their casts, Tagcaster stores your Farcaster ID, the tags you follow, and when you first followed one. On the web, it also keeps you signed in for 30 days. Delete it any time from the info page in the mini app.";
 
 const STEPS = [
   { title: "Cast with a hashtag", text: "Just write it, like you always have." },

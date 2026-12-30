@@ -35,7 +35,11 @@ export type AuthRefusal = {
   status: 401 | 503;
 };
 
-export type AuthResult = { ok: true; fid: number } | AuthRefusal;
+/**
+ * `issuedAt`: the verified Quick Auth token's `iat` (seconds), when it has one. POST /api/session uses it to refuse an
+ * old token. Absent for a session token (lib/auth/session.ts verifyPersonAuth).
+ */
+export type AuthResult = { ok: true; fid: number; issuedAt?: number } | AuthRefusal;
 
 export type VerifyFarcasterAuthOptions = {
   /** Allowed audiences. Default: `authDomains()`. */
@@ -116,7 +120,7 @@ export async function verifyFarcasterAuth(
   if (claims.exp * 1000 <= Date.now()) return refuse("expired");
 
   const client = options.client ?? (defaultClient ??= createClient());
-  let payload: { sub?: unknown; aud?: unknown; exp?: unknown };
+  let payload: { sub?: unknown; aud?: unknown; exp?: unknown; iat?: unknown };
   try {
     payload = await client.verifyJwt({ token, domain: aud });
   } catch (error) {
@@ -131,5 +135,7 @@ export async function verifyFarcasterAuth(
   }
 
   if (payload.aud !== aud || typeof payload.exp !== "number" || !isFid(payload.sub)) return refuse("invalid");
-  return { ok: true, fid: payload.sub };
+  return typeof payload.iat === "number" && Number.isFinite(payload.iat)
+    ? { ok: true, fid: payload.sub, issuedAt: payload.iat }
+    : { ok: true, fid: payload.sub };
 }

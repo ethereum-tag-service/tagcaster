@@ -80,6 +80,12 @@
   display: none;
 }
 
+/* The tag not-found on Farcaster web, not signed in (tagcaster-88r.52): the button 12 px under the tag, where
+   "No casts yet" sits once signed in. */
+.signInUnderTag {
+  margin-top: 12px;
+}
+
 .head > h1 {
   margin: 0;
   min-width: 0;

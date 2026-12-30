@@ -20,16 +20,14 @@ import { homeTabParam, miniTagHref } from "@/lib/view/link-scheme";
 import styles from "./following.module.css";
 import mini from "./mini.module.css";
 import { ChipRow } from "./ChipRow";
-import { InfoLink, MiniHead, SEE_TOP_TAGS } from "./MiniShell";
+import { InfoLink, MiniHead, SEE_TOP_TAGS, SIGN_IN_COPY } from "./MiniShell";
 import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
 
 export const NO_FOLLOWS_TITLE = "Follow a tag";
-/** Farcaster web, not signed in: the button that asks for sign-in (tagcaster-88r.51). */
-export const SIGN_IN_COPY = "Sign in to see your tags";
 export const OUTSIDE_COPY = "Open Tagcaster in Farcaster to follow tags.";
 export const NO_CASTS_TITLE = "No casts yet";
 export const NO_CASTS_COPY = "New casts with the tags you follow will show here.";
-export { SEE_TOP_TAGS };
+export { SEE_TOP_TAGS, SIGN_IN_COPY };
 export const LOAD_FAILED_TITLE = "Casts didn't load";
 export const TRY_AGAIN = "Try again";
 

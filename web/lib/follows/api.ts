@@ -1,7 +1,8 @@
 import "server-only";
 
 import { MAX_FOLLOWS } from "@/db/schema";
-import { verifyFarcasterAuth, type AuthResult } from "@/lib/auth";
+import type { AuthResult } from "@/lib/auth";
+import { verifyPersonAuth } from "@/lib/auth/session";
 import { getDb, type Db } from "@/lib/db";
 import { addFollow, listFollows, removeFollow } from "@/lib/db/follows";
 import { HASHTAG_PROBLEM_MESSAGES, hashtagProblem } from "@/lib/hashtags";
@@ -18,8 +19,8 @@ import { normalizeMachineName } from "@/lib/subgraph";
 // Errors: { error: { code, message } } with 400 invalid_json / invalid_tag, 401 unauthenticated, 409 limit_reached,
 // 413 body_too_large, 429 rate_limited (Retry-After), 503 auth_unavailable / unavailable.
 //
-// The Farcaster ID comes only from verifyFarcasterAuth (Authorization: Bearer); a fid in the body, query or path is
-// never read. `tag` in a response is the machine name (the key ETS uses); `display` is the tag as first followed.
+// The Farcaster ID comes only from verifyPersonAuth (Authorization: Bearer: a session token or a Quick Auth JWT,
+// lib/auth/session.ts); a fid in the body, query or path is never read. `tag` in a response is the machine name (the key ETS uses); `display` is the tag as first followed.
 // Every response, errors included, is `Cache-Control: private, no-store`. Tokens and bodies are never logged.
 
 /** Requests per person per window, across all follow endpoints. */
@@ -231,10 +232,10 @@ export async function handleFollowRequest(
 
 let defaultHandlers: ReturnType<typeof createFollowHandlers> | undefined;
 
-/** The handlers the routes use: Quick Auth, the Neon database, the Upstash limiter. */
+/** The handlers the routes use: a session or Quick Auth, the Neon database, the Upstash limiter. */
 export function followHandlers(): ReturnType<typeof createFollowHandlers> {
   return (defaultHandlers ??= createFollowHandlers({
-    verify: (request) => verifyFarcasterAuth(request),
+    verify: (request) => verifyPersonAuth(request, { db: getDb }),
     db: getDb,
     limiter: fixedWindowLimiter({
       name: "follows",

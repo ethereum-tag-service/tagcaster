@@ -104,6 +104,21 @@ export function hostIsWeb(context: unknown, reactNative: boolean): boolean {
   return !reactNative;
 }
 
+/**
+ * The Farcaster ID the client says is signed in (context.user.fid), or undefined. Untrusted: lib/mini/api-client.ts
+ * uses it only to refuse a stored session for another account (tagcaster-88r.52), never as proof of who the person
+ * is, and never sends it.
+ */
+export function contextFid(context: unknown): number | undefined {
+  let fid: unknown;
+  try {
+    fid = (context as { user?: { fid?: unknown } } | null | undefined)?.user?.fid;
+  } catch {
+    fid = undefined;
+  }
+  return typeof fid === "number" && Number.isSafeInteger(fid) && fid > 0 ? fid : undefined;
+}
+
 const MAX_INSET_PX = 200;
 
 /** Insets as CSS padding, each a finite number clamped to 0–200 px; null when the client sent none. */
