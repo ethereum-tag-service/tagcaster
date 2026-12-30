@@ -57,11 +57,20 @@ type SignIn = "approve" | "decline" | "hold";
  * (`token`) until `expire()`. The server keeps the follow list; POST adds (an already followed tag stays), DELETE
  * removes; GET /api/following answers with the list and one card per follow, with a next cursor.
  */
-function host({ web = true, follows = [] as FollowedTag[], signIn = "approve" as SignIn } = {}) {
+function host({
+  web = true,
+  follows = [] as FollowedTag[],
+  signIn = "approve" as SignIn,
+  holdPosts = false,
+  postError = null as { status: number; code: string; message: string } | null,
+} = {}) {
   const server = [...follows];
   const calls: { method: string; path: string; body?: unknown }[] = [];
   let token: string | undefined;
   let settle: { approve: () => void; decline: () => void } | null = null;
+  const heldPosts: (() => void)[] = [];
+  // The host's answer to the next sign-in; a test may change it mid-way.
+  const mode = { signIn };
   const getToken = vi.fn(
     () =>
       new Promise<{ token: string }>((resolve, reject) => {
@@ -70,8 +79,8 @@ function host({ web = true, follows = [] as FollowedTag[], signIn = "approve" as
           resolve({ token: "t" });
         };
         const decline = () => reject(new Error("rejected_by_user"));
-        if (signIn === "approve") approve();
-        else if (signIn === "decline") decline();
+        if (mode.signIn === "approve") approve();
+        else if (mode.signIn === "decline") decline();
         else settle = { approve, decline };
       }),
   );
@@ -91,6 +100,8 @@ function host({ web = true, follows = [] as FollowedTag[], signIn = "approve" as
       calls.push({ method, path, body });
       const json = (status: number, value: unknown) => new Response(JSON.stringify(value), { status });
       if (method === "POST") {
+        if (holdPosts) await new Promise<void>((release) => heldPosts.push(release));
+        if (postError) return json(postError.status, { error: { code: postError.code, message: postError.message } });
         const display = String(body.tag).slice(1);
         const tag = display.toLowerCase();
         const added = !server.some((f) => f.tag === tag);
@@ -120,6 +131,9 @@ function host({ web = true, follows = [] as FollowedTag[], signIn = "approve" as
     expire: () => (token = undefined),
     approve: () => act(async () => settle?.approve()),
     decline: () => act(async () => settle?.decline()),
+    mode,
+    heldPosts: () => heldPosts.length,
+    releasePosts: () => act(async () => heldPosts.splice(0).forEach((release) => release())),
   };
 }
 
@@ -307,7 +321,146 @@ describe("Farcaster web, Follow signs in and then follows, once", () => {
   });
 });
 
+describe("Farcaster web, the sign-in button then Follow, the list answered before the follow", () => {
+  for (const follows of [[], [{ tag: "base", display: "Base" }]] as FollowedTag[][]) {
+    it(`${follows.length ? "with" : "without"} follows: Top tags with the row in place and focused, the title kept, never Following`, async () => {
+      const h = host({ follows, signIn: "hold", holdPosts: true });
+      home(h);
+      await signedOutShown();
+      fireEvent.click(signInButton());
+      const row = screen.getByRole("button", { name: "Follow #NFT" });
+      row.focus();
+      fireEvent.click(row);
+      await waitFor(() => expect(h.getToken).toHaveBeenCalledTimes(1));
+      await h.approve();
+      // The GET is answered; the POST is still out.
+      await waitFor(() => expect(screen.queryByRole("button", { name: SIGN_IN_COPY })).toBeNull());
+      await settle();
+      expect(h.heldPosts()).toBe(1);
+      expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByRole("tabpanel", { name: "Top tags" }).hidden).toBe(false);
+      expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Unfollow #NFT" })).toBe(row);
+      expect(document.activeElement).toBe(row);
+      await h.releasePosts();
+      await waitFor(() => expect(row.getAttribute("aria-busy")).toBeNull());
+      await settle();
+      expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true");
+      expect(screen.getByRole("button", { name: "Unfollow #NFT" })).toBe(row);
+      expect(document.activeElement).toBe(row);
+      expect(h.posts()).toHaveLength(1);
+      expect(h.getToken).toHaveBeenCalledTimes(1);
+    });
+  }
+});
+
+describe("Farcaster web, a Follow that signs in but fails", () => {
+  const LIMIT = { status: 409, code: "limit_reached", message: "You can follow up to 100 tags." };
+  for (const follows of [[], [{ tag: "base", display: "Base" }]] as FollowedTag[][]) {
+    it(`${follows.length ? "with" : "without"} follows: the signed-in home with no new prompt, the message by the row, the row in place`, async () => {
+      const h = host({ follows, postError: LIMIT });
+      home(h);
+      await signedOutShown();
+      const row = screen.getByRole("button", { name: "Follow #NFT" });
+      row.focus();
+      fireEvent.click(row);
+      await waitFor(() => expect(screen.getByText(LIMIT.message)).toBeTruthy());
+      await waitFor(() => expect(screen.queryByRole("button", { name: SIGN_IN_COPY })).toBeNull());
+      await settle();
+      expect(h.getToken).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("button", { name: "Follow #NFT" })).toBe(row);
+      expect(document.activeElement).toBe(row);
+      expect(screen.getByText(LIMIT.message)).toBeTruthy();
+      expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy();
+      if (follows.length) {
+        expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true");
+        expect(screen.getByRole("button", { name: "Unfollow #Base" })).toBeTruthy();
+      } else {
+        expect(screen.queryByRole("tablist")).toBeNull();
+      }
+    });
+  }
+
+  it("declined: still signed out, nothing asks (no list read)", async () => {
+    const h = host({ signIn: "decline" });
+    home(h);
+    await signedOutShown();
+    fireEvent.click(screen.getByRole("button", { name: "Follow #NFT" }));
+    await waitFor(() => expect(screen.getByText(CLIENT_MESSAGES.sign_in_failed)).toBeTruthy());
+    await settle();
+    expect(signInButton()).toBeTruthy();
+    expect(h.getToken).toHaveBeenCalledTimes(1);
+    expect(h.calls).toEqual([]);
+  });
+});
+
 describe("Farcaster web, a token that ends mid-visit asks only on a tap", () => {
+  it("the timeline's sign-in button stays (busy) while the sign-in is out; a decline is announced in the same region; success focuses the Following tab", async () => {
+    const h = host({ follows: [{ tag: "base", display: "Base" }, { tag: "nft", display: "NFT" }] });
+    home(h);
+    await signedOutShown();
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Following" })).toBeTruthy());
+    await settle();
+    h.expire();
+    fireEvent.click(within(screen.getByRole("group", { name: "Tags you follow" })).getByRole("button", { name: "#NFT" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBeTruthy());
+    const button = screen.getByRole("button", { name: SIGN_IN_COPY });
+    const region = button.parentElement?.querySelector('[role="status"]');
+    expect(region).toBeTruthy();
+    h.mode.signIn = "hold";
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(h.getToken).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBe(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    fireEvent.click(button);
+    await settle();
+    expect(h.getToken).toHaveBeenCalledTimes(2);
+    await h.decline();
+    await waitFor(() => expect(region?.textContent).toBe(CLIENT_MESSAGES.sign_in_failed));
+    expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBe(button);
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    expect(document.activeElement).toBe(button);
+    h.mode.signIn = "approve";
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole("button", { name: SIGN_IN_COPY })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tab", { name: "Following" })));
+  });
+
+  it("the paging sign-in button stays (busy) while the sign-in is out, then becomes 'Load older casts' with focus kept", async () => {
+    const h = host({ follows: [{ tag: "base", display: "Base" }] });
+    home(h);
+    await signedOutShown();
+    fireEvent.click(signInButton());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Following" })).toBeTruthy());
+    await settle();
+    h.expire();
+    fireEvent.click(screen.getByRole("button", { name: "Load older casts" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBeTruthy());
+    const button = screen.getByRole("button", { name: SIGN_IN_COPY });
+    h.mode.signIn = "hold";
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(h.getToken).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBe(button);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    // Its live region (after the button's row) is there, empty, while the sign-in is out.
+    const region = button.parentElement?.nextElementSibling;
+    expect(region?.getAttribute("role")).toBe("status");
+    expect(region?.textContent).toBe("");
+    await h.decline();
+    await waitFor(() => expect(region?.textContent).toBe(CLIENT_MESSAGES.sign_in_failed));
+    expect(button.parentElement?.nextElementSibling).toBe(region);
+    expect(screen.getByRole("button", { name: SIGN_IN_COPY })).toBe(button);
+    h.mode.signIn = "approve";
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Load older casts" })).toBe(button));
+    expect(document.activeElement).toBe(button);
+    expect(h.getToken).toHaveBeenCalledTimes(3);
+  });
+
   async function signedIn(h: ReturnType<typeof host>) {
     home(h);
     await signedOutShown();

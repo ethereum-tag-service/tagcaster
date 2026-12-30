@@ -182,7 +182,7 @@ describe("Farcaster web: sign-in only after a tap (tagcaster-88r.51)", () => {
     });
     return { source, state };
   }
-  const ok = (_path?: string, _init?: RequestInit) => Promise.resolve(jsonResponse(200, { follows: [] }));
+  const ok: (path?: string, init?: RequestInit) => Promise<Response> = () => Promise.resolve(jsonResponse(200, { follows: [] }));
 
   it("without a tap and with no token in memory: 'sign_in_needed', no getToken, no request", async () => {
     const getToken = vi.fn(() => Promise.resolve({ token: TOKEN }));
