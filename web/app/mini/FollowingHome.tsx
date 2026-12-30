@@ -41,6 +41,11 @@ export function openTagPageCopy(display: string): string {
 
 type Feed = { cards: FollowingCard[]; nextCursor: string | null; hiddenDeleted: number };
 
+/** An element's top on screen, or null while it is not rendered (in a hidden panel): nothing to keep in place then. */
+function positionOf(el: HTMLElement | null): number | null {
+  return el && el.getClientRects().length > 0 ? el.getBoundingClientRect().top : null;
+}
+
 /** A follow or unfollow sent and not answered yet. `display`: the tag as shown (for a chip while a follow is out). */
 type Pending = { action: FollowAction; display: string };
 
@@ -80,12 +85,22 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   // Follows and unfollows sent and not yet answered, by tag. One per tag: taps on a pending tag are ignored.
   const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
   const pendingRef = useRef<ReadonlyMap<string, Pending>>(pending);
-  // The chip row's last failure, and each Top tags row's.
-  const [rowMessage, setRowMessage] = useState<string | null>(null);
+  // The chip row's last failure (with its tag), and each Top tags row's.
+  const [rowMessage, setRowMessage] = useState<{ tag: string; text: string } | null>(null);
   const [tagMessages, setTagMessages] = useState<ReadonlyMap<string, string>>(new Map());
   const [filter, setFilter] = useState<string | null>(null);
   const [tab, setTab] = useState<"following" | "top">("following");
+  // After a first follow from the no-follows home, its title and intro stay under the tabs until the person leaves
+  // the Top tags tab, so the list only moves down (by the tabs) and the scroll can make up for it.
+  const [keepIntro, setKeepIntro] = useState(false);
+  // Height kept above the Top tags list when the list moved up by more than the page could scroll (near the top of
+  // the page). Taken back when the list next moves down; cleared when the person changes tabs.
+  const [reserve, setReserve] = useState(0);
   const [timeline, setTimeline] = useState<Timeline>({ kind: "loading" });
+  const timelineRef = useRef<Timeline>(timeline);
+  useEffect(() => {
+    timelineRef.current = timeline;
+  }, [timeline]);
   // The clock for the cards' short ages ("12m"), read when a page arrives, not on every render.
   const [now, setNow] = useState(() => Date.now());
   // Each newest-page load gets a number; an answer for an older number (a filter changed since) is dropped.
@@ -106,6 +121,14 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   // Where the Top tags list sat before a change that adds or removes the tabs above it (see the layout effect).
   const listRef = useRef<HTMLDivElement>(null);
   const listTop = useRef<number | null>(null);
+  // Focus targets for when the focused control goes away: the All chip (after a chip's ×), the no-follows title
+  // (after the last unfollow from the Following tab).
+  const allRef = useRef<HTMLButtonElement>(null);
+  const followingRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useRef(false);
+
+  const listPosition = () => positionOf(listRef.current);
 
   const applyFirst = useCallback((data: FollowingResponse) => {
     const server = data.follows.filter((f) => !unfollowed.current.has(f.tag));
@@ -190,6 +213,13 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     loadNewest(tag);
   };
 
+  /** A tab chosen by the person. Leaving Top tags drops the kept intro; any change drops the reserved height. */
+  const selectTab = (next: "following" | "top") => {
+    setTab(next);
+    setReserve(0);
+    if (next === "following") setKeepIntro(false);
+  };
+
   const setPendingFor = (tag: string, value: Pending | null) => {
     const next = new Map(pendingRef.current);
     if (value) next.set(tag, value);
@@ -213,19 +243,32 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
   const toggle = (tag: { display: string; machineName: string }, action: FollowAction, from: "chip" | "row") => {
     const key = tag.machineName;
     if (pendingRef.current.has(key)) return;
-    if (from === "chip") setRowMessage(null);
-    else setTagMessage(key, null);
+    // This tag's old messages, chip and row, go; other tags' stay.
+    setRowMessage((m) => (m?.tag === key ? null : m));
+    setTagMessage(key, null);
     // Keep the Top tags list where it is if this adds or removes the tabs above it.
-    listTop.current = listRef.current?.getBoundingClientRect().top ?? null;
-    // A first follow from the no-follows home: the tabs appear with Top tags chosen, so the person can follow more.
-    if (action === "follow" && followsRef.current.length === 0) setTab("top");
+    listTop.current = listPosition();
+    // A first follow from the no-follows home: the tabs appear with Top tags chosen (so the person can follow more),
+    // above the title and intro, which stay.
+    if (action === "follow" && !hasFollows) {
+      setTab("top");
+      setKeepIntro(true);
+    }
+    // The × goes away with its chip at once: focus moves to All rather than to the page.
+    if (from === "chip") allRef.current?.focus();
     setPendingFor(key, { action, display: tag.display });
     void sendToggle(client, action, tag).then((result) => {
-      listTop.current = listRef.current?.getBoundingClientRect().top ?? null;
+      listTop.current = listPosition();
       setPendingFor(key, null);
       if (!result.ok) {
-        if (from === "chip") setRowMessage(unfollowFailedCopy(tag.display));
+        if (from === "chip") setRowMessage({ tag: key, text: unfollowFailedCopy(tag.display) });
         else setTagMessage(key, result.message);
+        // A pending follow's chip chosen as the filter goes with it: back to All.
+        if (action === "follow" && filterRef.current === key) {
+          filterRef.current = null;
+          setFilter(null);
+          if (followsRef.current.length > 0) loadNewest(null);
+        }
         return;
       }
       if (action === "follow") {
@@ -244,16 +287,26 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       const remaining = followsRef.current.filter((x) => x.tag !== key);
       followsRef.current = remaining;
       setFollows(remaining);
+      const loaded = timelineRef.current;
+      const emptied =
+        loaded.kind === "ready" &&
+        loaded.feed.cards.length > 0 &&
+        withoutUnfollowed(loaded.feed.cards, unfollowed.current).length === 0;
       setTimeline((current) =>
         current.kind === "ready"
           ? { ...current, feed: { ...current.feed, cards: withoutUnfollowed(current.feed.cards, unfollowed.current) } }
           : current,
       );
+      // The last tag from the Following tab: that panel goes, so focus moves to the no-follows title.
+      if (remaining.length === 0 && followingRef.current?.contains(document.activeElement)) focusTitle.current = true;
       // The filter as it is now: a tag chosen while the DELETE was out stays chosen.
       if (filterRef.current === key) {
         filterRef.current = null;
         setFilter(null);
         if (remaining.length > 0) loadNewest(null);
+      } else if (emptied && remaining.length > 0) {
+        // Every loaded card was this tag's: the newest page again, rather than "No casts yet" over "Load older".
+        loadNewest(filterRef.current);
       }
     });
   };
@@ -283,15 +336,31 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     toggle: (tag) => toggle(tag, isFollowed(tag.machineName) ? "unfollow" : "follow", "row"),
   };
 
-  // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, scroll by the
-  // amount the list moved, so the row the person tapped stays under their finger.
+  // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, keep the list,
+  // and so the row the person tapped, where it was on screen. Down: take back reserved height first, then scroll.
+  // Up: scroll back as far as the page allows, and reserve the rest above the list. Only when the list was shown
+  // before and after (a hidden panel has no position). Every tap and every answer changes `pending`, so this runs
+  // after each of them; `listTop` is set only just before those changes.
   useLayoutEffect(() => {
+    if (focusTitle.current && titleRef.current) {
+      focusTitle.current = false;
+      titleRef.current.focus();
+    }
     const before = listTop.current;
     listTop.current = null;
-    if (before === null || !listRef.current) return;
-    const moved = listRef.current.getBoundingClientRect().top - before;
-    if (moved !== 0) window.scrollBy(0, moved);
-  });
+    const after = before === null ? null : positionOf(listRef.current);
+    if (before === null || after === null) return;
+    const moved = after - before;
+    if (moved > 0) {
+      const taken = Math.min(reserve, moved);
+      if (taken > 0) setReserve(reserve - taken);
+      if (moved > taken) window.scrollBy(0, moved - taken);
+    } else if (moved < 0) {
+      const scrolled = Math.max(moved, -window.scrollY);
+      if (scrolled < 0) window.scrollBy(0, scrolled);
+      if (scrolled > moved) setReserve(reserve + (scrolled - moved));
+    }
+  }, [pending, reserve]);
 
   return (
     <HomeFollowsContext.Provider value={rowFollows}>
@@ -301,10 +370,11 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
             type="button"
             role="tab"
             id="home-tab-following"
-            aria-controls="home-panel-following"
+            // Only while that panel is in the page (it is not rendered under Top tags).
+            aria-controls={view === "following" ? "home-panel-following" : undefined}
             aria-selected={view === "following"}
             className={styles.tab}
-            onClick={() => setTab("following")}
+            onClick={() => selectTab("following")}
           >
             Following
           </button>
@@ -315,7 +385,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
             aria-controls="home-panel-top"
             aria-selected={view === "top"}
             className={styles.tab}
-            onClick={() => setTab("top")}
+            onClick={() => selectTab("top")}
           >
             Top tags
           </button>
@@ -325,10 +395,10 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
       {view === "checking" ? <FeedSkeleton count={3} /> : null}
 
       {view === "following" ? (
-        <section role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
+        <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
           <h1 className="sr-only">Following</h1>
           <div className={styles.row} role="group" aria-label="Tags you follow">
-            <button type="button" className={styles.chip} aria-pressed={filter === null} onClick={() => choose(null)}>
+            <button ref={allRef} type="button" className={styles.chip} aria-pressed={filter === null} onClick={() => choose(null)}>
               All
             </button>
             {shown.map((f) =>
@@ -353,7 +423,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           </div>
           {/* Always rendered, so a failed unfollow is announced when its message appears. */}
           <p className={styles.message} role="status" aria-live="polite">
-            {rowMessage}
+            {rowMessage?.text}
           </p>
           {chosen ? (
             <a className={styles.tagPage} href={miniTagHref(chosen.tag)}>
@@ -367,7 +437,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
               now={now}
               onOlder={loadOlder}
               onRetry={() => loadNewest(filterRef.current)}
-              onSeeTopTags={() => setTab("top")}
+              onSeeTopTags={() => selectTab("top")}
             />
           </div>
         </section>
@@ -380,11 +450,14 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
         aria-labelledby={hasFollows ? "home-tab-top" : undefined}
         className={hasFollows ? styles.topPanel : undefined}
       >
-        {hasFollows ? (
+        {hasFollows && !keepIntro ? (
           <h1 className="sr-only">Top tags</h1>
         ) : home.kind === "signed_in" ? (
           <>
-            <h1 className={mini.title}>{NO_FOLLOWS_TITLE}</h1>
+            {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
+            <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
+              {NO_FOLLOWS_TITLE}
+            </h1>
             <p className={styles.intro}>{NO_FOLLOWS_COPY}</p>
           </>
         ) : (
@@ -394,6 +467,7 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
           </>
         )}
         {/* One element for the life of the page, so following from a row never remounts or jumps the list. */}
+        {reserve > 0 ? <div aria-hidden="true" style={{ height: reserve }} /> : null}
         <div ref={listRef}>{topTags}</div>
       </div>
     </HomeFollowsContext.Provider>

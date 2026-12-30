@@ -4,7 +4,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   FollowingHome,
   LOAD_FAILED_TITLE,
@@ -386,7 +386,7 @@ const TOP_LIST = topList([BASE, NFT, ONCHAIN]);
 const rowButton = (display: string) => screen.getByRole("button", { name: new RegExp(`^(Follow|Unfollow) #${display}$`) });
 /** The live region of the row whose link is #display. */
 const rowStatus = (display: string) =>
-  within(screen.getByRole("link", { name: `#${display}` }).closest("li") as HTMLElement).getByRole("status", { hidden: true });
+  within(screen.getByRole("link", { name: `#${display}`, hidden: true }).closest("li") as HTMLElement).getByRole("status", { hidden: true });
 const posts = (api: ReturnType<typeof fakeApi>) => api.writes().filter((c) => c.method === "POST");
 
 async function noFollowsShown() {
@@ -598,5 +598,246 @@ describe("Top tags rows: Follow / Unfollow (mounted)", () => {
     expect(within(screen.getByRole("group", { name: "Tags you follow" })).getByRole("button", { name: "#NFT" })).toBeTruthy();
     // The NFT cast is back in the timeline (the reload had it; the unfollow no longer filters it).
     await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT", "You follow #Base"]));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Keeping the Top tags list in place, focus, and the review fixes on 2d77e18.
+
+const TABS_HEIGHT = 45;
+const TITLE_HEIGHT = 128;
+
+/**
+ * happy-dom has no layout. This models what sits above the Top tags list: the tabs, a visible page title with its
+ * intro, and the reserved height; window.scrollY moves everything, and scrollBy clamps at 0 and `maxScroll`. An
+ * element in a hidden panel has no client rects and a zero rect, as in a browser.
+ */
+function layoutModel({ maxScroll = 10_000 } = {}) {
+  let y = 0;
+  const list = () => screen.getByTestId("top-list").parentElement as HTMLElement;
+  const above = () => {
+    const tabs = document.querySelector('[role="tablist"]') ? TABS_HEIGHT : 0;
+    const title = Array.from(document.querySelectorAll("h1")).some((h) => !h.classList.contains("sr-only") && !h.closest("[hidden]"))
+      ? TITLE_HEIGHT
+      : 0;
+    const spacer = list().previousElementSibling as HTMLElement | null;
+    const reserve = spacer?.getAttribute("aria-hidden") === "true" ? parseFloat(spacer.style.height) || 0 : 0;
+    return tabs + title + reserve;
+  };
+  vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+    return (this.closest("[hidden]") ? [] : [{}]) as unknown as DOMRectList;
+  });
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const top = this === list() && !this.closest("[hidden]") ? above() - y : 0;
+    return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  });
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  const scrollBy = vi.fn((_x: number, dy: number) => {
+    y = Math.min(Math.max(y + dy, 0), maxScroll);
+  });
+  window.scrollBy = scrollBy as unknown as typeof window.scrollBy;
+  return {
+    scrollBy,
+    scrollTo: (to: number) => {
+      y = to;
+    },
+    /** The list's top on screen (so any row's, offset by a constant), or null while hidden. */
+    listTop: () => (list().closest("[hidden]") ? null : above() - y),
+    reserve: () => above() - (document.querySelector('[role="tablist"]') ? TABS_HEIGHT : 0) - (document.querySelector("h1:not(.sr-only)") ? TITLE_HEIGHT : 0),
+  };
+}
+
+const unfollowedOk = (tag: string) => ({ tag, removed: true });
+const followedOk = (tag: string, display: string) => ({ follow: { tag, display }, added: true, firstFollow: false });
+
+describe("FollowingHome: list in place, focus, messages (mounted)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("first follow at the top of the page: the row stays put; the title and intro stay under the tabs", async () => {
+    const layout = layoutModel();
+    const api = fakeApi([], { "": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await noFollowsShown();
+    const before = layout.listTop();
+    fireEvent.click(rowButton("Base"));
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy();
+    expect(layout.listTop()).toBe(before);
+    expect(window.scrollY).toBe(TABS_HEIGHT);
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    await act(async () => posts(api)[0].respond(201, followedOk("base", "Base")));
+    expect(layout.listTop()).toBe(before);
+
+    // Leaving Top tags drops the intro: back on the tab, only the hidden heading.
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    expect(screen.queryByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Top tags" }).className).toBe("sr-only");
+  });
+
+  it("first follow scrolled halfway down: the row stays put", async () => {
+    const layout = layoutModel();
+    const api = fakeApi([], { "": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await noFollowsShown();
+    layout.scrollTo(300);
+    const before = layout.listTop();
+    fireEvent.click(rowButton("NFT"));
+    expect(layout.listTop()).toBe(before);
+    expect(window.scrollY).toBe(300 + TABS_HEIGHT);
+  });
+
+  it("last unfollow near the top after a first follow: the page can't scroll back, so the height is reserved; following again takes it back", async () => {
+    const layout = layoutModel();
+    const api = fakeApi([], { "": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await noFollowsShown();
+    fireEvent.click(rowButton("Base"));
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    await act(async () => posts(api)[0].respond(201, followedOk("base", "Base")));
+    layout.scrollTo(0);
+    const before = layout.listTop();
+
+    fireEvent.click(rowButton("Base"));
+    await waitFor(() => expect(api.writes()).toHaveLength(2));
+    await act(async () => api.writes()[1].respond(200, unfollowedOk("base")));
+    await noFollowsShown();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(layout.listTop()).toBe(before);
+    expect(layout.reserve()).toBe(TABS_HEIGHT);
+
+    fireEvent.click(rowButton("Base"));
+    expect(screen.getByRole("tablist")).toBeTruthy();
+    expect(layout.listTop()).toBe(before);
+    expect(layout.reserve()).toBe(0);
+    expect(window.scrollY).toBe(0);
+  });
+
+  it("last unfollow from a row on the Top tags tab: the title comes in above the list and the scroll makes up for it", async () => {
+    const layout = layoutModel();
+    const api = fakeApi([BASE], { "": feed([card("1", ["base"])]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await followingShown();
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    const before = layout.listTop();
+    fireEvent.click(rowButton("Base"));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    await act(async () => api.writes()[0].respond(200, unfollowedOk("base")));
+    await noFollowsShown();
+    expect(layout.listTop()).toBe(before);
+    expect(window.scrollY).toBe(TITLE_HEIGHT - TABS_HEIGHT);
+  });
+
+  it("last unfollow from its chip: no scroll (the list was hidden), focus moves to All, then to the 'Follow a tag' title", async () => {
+    const layout = layoutModel();
+    const api = fakeApi([BASE], { "": feed([card("1", ["base"])]), "?tag=base": feed([card("1", ["base"])]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await followingShown();
+    await choose("#Base");
+    const x = screen.getByRole("button", { name: "Unfollow #Base" });
+    x.focus();
+    fireEvent.click(x);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "All" }));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    await act(async () => api.writes()[0].respond(200, unfollowedOk("base")));
+    await noFollowsShown();
+    expect(layout.scrollBy).not.toHaveBeenCalled();
+    expect(window.scrollY).toBe(0);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE }));
+  });
+
+  it("a first follow that fails after the person moved to Following: no scroll", async () => {
+    const layout = layoutModel();
+    const api = fakeApi([], { "": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await noFollowsShown();
+    fireEvent.click(rowButton("Base"));
+    layout.scrollBy.mockClear();
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    await act(async () => posts(api)[0].respond(503, { error: { code: "unavailable", message: "Something went wrong. Try again soon." } }));
+    await noFollowsShown();
+    expect(layout.scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("a failed follow whose pending chip was chosen: back to All, and the newest page again", async () => {
+    const api = fakeApi([NFT], { "": feed([card("1", ["nft"])]), "?tag=base": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await followingShown();
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    fireEvent.click(rowButton("Base"));
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    await choose("#Base");
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    await act(async () => posts(api)[0].respond(409, { error: { code: "limit_reached", message: "You can follow up to 100 tags." } }));
+    const row = screen.getByRole("group", { name: "Tags you follow" });
+    await waitFor(() => expect(within(row).getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(within(row).queryByRole("button", { name: "#Base" })).toBeNull();
+    expect(api.reads()).toEqual(["/api/following", "/api/following?tag=base", "/api/following"]);
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT"]));
+  });
+
+  it("an unfollow that empties the loaded page while other follows remain: the newest page again", async () => {
+    const server: FollowedTag[] = [BASE, NFT];
+    const pages: Record<string, FollowingResponse["feed"]> = { "": feed([card("2", ["base"]), card("1", ["base"])], "c1") };
+    const api = fakeApi(server, pages);
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await followingShown();
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    fireEvent.click(rowButton("Base"));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    server.splice(0, 1);
+    pages[""] = feed([card("0", ["nft"])]);
+    await act(async () => api.writes()[0].respond(200, unfollowedOk("base")));
+    await waitFor(() => expect(api.reads()).toEqual(["/api/following", "/api/following"]));
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT"]));
+    expect(screen.queryByText(NO_CASTS_TITLE)).toBeNull();
+  });
+
+  it("messages: a toggle clears its own tag's chip and row messages, never another tag's", async () => {
+    const api = fakeApi([BASE, NFT], { "": feed([]), "?tag=base": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await followingShown();
+    // A chip failure on Base.
+    await choose("#Base");
+    fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
+    await waitFor(() => expect(api.writes()).toHaveLength(1));
+    await act(async () => api.writes()[0].respond(503, { error: { code: "unavailable", message: "x" } }));
+    await waitFor(() => expect(screen.getByText("Couldn't unfollow #Base. Try again soon.")).toBeTruthy());
+
+    // A row failure on NFT, then a row success on Base: Base's chip message goes, NFT's row message stays.
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    fireEvent.click(rowButton("NFT"));
+    await waitFor(() => expect(api.writes()).toHaveLength(2));
+    await act(async () => api.writes()[1].respond(503, { error: { code: "unavailable", message: "NFT failed." } }));
+    await waitFor(() => expect(rowStatus("NFT").textContent).toBe("NFT failed."));
+    fireEvent.click(rowButton("Base"));
+    await waitFor(() => expect(api.writes()).toHaveLength(3));
+    await act(async () => api.writes()[2].respond(200, unfollowedOk("base")));
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    expect(screen.queryByText("Couldn't unfollow #Base. Try again soon.")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    expect(rowStatus("NFT").textContent).toBe("NFT failed.");
+
+    // The reverse: NFT's row message goes when NFT is toggled from its chip.
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    await choose("#NFT");
+    fireEvent.click(screen.getByRole("button", { name: "Unfollow #NFT" }));
+    expect(rowStatus("NFT").textContent).toBe("");
+  });
+
+  it("ARIA: the Following tab controls its panel only while that panel is in the page", async () => {
+    const api = fakeApi([BASE], { "": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await followingShown();
+    const tab = screen.getByRole("tab", { name: "Following" });
+    expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    expect(screen.getByRole("tab", { name: "Following" }).hasAttribute("aria-controls")).toBe(false);
+    const top = screen.getByRole("tab", { name: "Top tags" });
+    expect(document.getElementById(top.getAttribute("aria-controls") ?? "")).toBeTruthy();
   });
 });
