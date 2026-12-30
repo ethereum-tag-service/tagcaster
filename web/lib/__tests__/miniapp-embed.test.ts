@@ -98,7 +98,7 @@ describe("tagMiniAppEmbed", () => {
 
   it("launches the tag's slim page and shows the 3:2 image, on SITE_URL", () => {
     expect(embed.button.action.url).toBe(`${SITE_URL}/mini/tag/bitcoin`);
-    expect(embed.imageUrl).toBe(`${SITE_URL}/tag/bitcoin/og/miniapp`);
+    expect(embed.imageUrl).toBe(`${SITE_URL}/tag/bitcoin/og/miniapp?v=2`);
     expect(embed.button.title).toBe("Open #bitcoin");
   });
 
@@ -149,9 +149,11 @@ describe("tag page metadata", () => {
     const embed = embedOf(meta);
     expect(embed.button.title).toBe("Open #Farcaster");
     expect(embed.button.action.url).toBe(`${SITE_URL}/mini/tag/farcaster`);
-    expect(embed.imageUrl).toBe(`${SITE_URL}/tag/farcaster/og/miniapp`);
-    // The Open Graph and Twitter image stay the 1200x630 card.
-    const image = { url: tagImagePath("farcaster"), width: 1200, height: 630 };
+    expect(embed.imageUrl).toBe(`${SITE_URL}/tag/farcaster/og/miniapp?v=2`);
+    // The Open Graph and Twitter image stay the 1200x630 card, versioned; the page's own URLs are not.
+    const image = { url: "/tag/farcaster/og?v=2", width: 1200, height: 630 };
+    expect(tagImagePath("farcaster")).toBe(image.url);
+    expect(meta.openGraph).toMatchObject({ url: "/tag/farcaster" });
     expect(meta.openGraph?.images).toMatchObject([image]);
     expect(meta.twitter?.images).toMatchObject([image]);
     expect(meta.alternates?.canonical).toBe("/tag/farcaster");

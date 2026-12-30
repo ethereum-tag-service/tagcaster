@@ -20,14 +20,20 @@ export const SITE_URL =
 /** Path of the link-preview image for pages that are not about one tag or tagger (`app/og/route.tsx`). */
 export const SITE_IMAGE_PATH = "/og";
 
+/**
+ * Version of the tag card design, sent as `?v=` on the two tag image URLs. Farcaster and X cache an image by its
+ * URL, so a new value makes them fetch the new design. The routes ignore it. Bump it when the tag cards change.
+ */
+export const TAG_IMAGE_VERSION = "2";
+
 /** Path of a tag's link-preview image (`app/(site)/tag/[name]/og/route.tsx`). */
 export function tagImagePath(machineName: string): string {
-  return `/tag/${encodeURIComponent(machineName)}/og`;
+  return `/tag/${encodeURIComponent(machineName)}/og?v=${TAG_IMAGE_VERSION}`;
 }
 
 /** Path of a tag's Farcaster embed image, 3:2 (`app/(site)/tag/[name]/og/miniapp/route.tsx`). */
 export function tagMiniAppImagePath(machineName: string): string {
-  return `${tagImagePath(machineName)}/miniapp`;
+  return `/tag/${encodeURIComponent(machineName)}/og/miniapp?v=${TAG_IMAGE_VERSION}`;
 }
 
 /** Path of a tagger's link-preview image (`app/(site)/tagger/[address]/og/route.tsx`). */

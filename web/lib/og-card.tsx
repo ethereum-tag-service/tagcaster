@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { shortAddress } from "@/components/cast-card/format";
 import { SITE_TITLE } from "./site";
 import { SITE_URL } from "./site-metadata";
+import { advanceFromTables, readAdvances, type AdvanceEm, type TagBox, type TagLayout } from "./tag-card-layout";
 
 export const OG_SIZE = { width: 1200, height: 630 } as const;
 
@@ -21,9 +22,15 @@ export const OG_MINIAPP_SIZE = { width: 1200, height: 800 } as const;
 /**
  * Caching for the card images: an hour in a browser, a day at the CDN. A
  * year-long immutable cache (the `next/og` default) would pin an old design
- * after a redesign, and a tag card's coin mark after a mint.
+ * after a redesign, and a tag card's cast count for good.
  */
 export const OG_CACHE_CONTROL = "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
+
+/**
+ * Caching for a tag card drawn while the subgraph failed (no tag info, or no cast count): a minute, so the full
+ * card replaces it soon instead of a day later.
+ */
+export const OG_CACHE_CONTROL_DEGRADED = "public, max-age=60, s-maxage=60, stale-while-revalidate=60";
 
 /** The palette of `app/globals.css`. */
 export const OG_COLORS = {
@@ -33,79 +40,66 @@ export const OG_COLORS = {
   border: "#e2e0da",
   brand: "#3a2799",
   chipBg: "#eeeafd",
-  coin: "#c8901a",
-  coinRing: "#fde68a",
+} as const;
+
+/** The tag cards' palette (tagcaster-88r.41 handoff): the brand ground, its `#` a step lighter, white and lilac text. */
+export const TAG_CARD_COLORS = {
+  ground: "#3a2799",
+  mark: "#4730ae",
+  text: "#ffffff",
+  soft: "#eeeafd",
+  pillBorder: "#8d7fd6",
 } as const;
 
 const DISPLAY = "Space Grotesk";
+/**
+ * The display face's Latin Extended and Vietnamese subsets, each under its own family name: next/og draws a family
+ * from one file per weight and style (the first registered), so a second file under the same name is never used.
+ */
+const DISPLAY_LATIN_EXT = "Space Grotesk Latin Ext";
+const DISPLAY_VIETNAMESE = "Space Grotesk Vietnamese";
+/** The display face with its subsets in fallback order, for text that can hold any letter (a tag's name). */
+const DISPLAY_STACK = [DISPLAY, DISPLAY_LATIN_EXT, DISPLAY_VIETNAMESE].join(", ");
 const SANS = "Inter";
 
-/** Fonts for `ImageResponse`: the site's display face (700) and body face (500), Latin and Latin Extended. */
+/** Font files in `assets/fonts/`; the display face's subsets in `DISPLAY_STACK` order. */
+const FONT_FILES = [
+  [DISPLAY, 700, "SpaceGrotesk-Bold-latin.ttf"],
+  [DISPLAY_LATIN_EXT, 700, "SpaceGrotesk-Bold-latin-ext.ttf"],
+  [DISPLAY_VIETNAMESE, 700, "SpaceGrotesk-Bold-vietnamese.ttf"],
+  [SANS, 500, "Inter-Medium-latin.ttf"],
+  [SANS, 500, "Inter-Medium-latin-ext.ttf"],
+] as const;
+
+let fontData: Promise<Buffer[]> | null = null;
+
+/** The font files, read once per process (a failed read is retried on the next call). */
+function readFontFiles(): Promise<Buffer[]> {
+  if (!fontData) {
+    const dir = join(process.cwd(), "assets/fonts");
+    const reading = Promise.all(FONT_FILES.map(([, , file]) => readFile(join(dir, file))));
+    reading.catch(() => {
+      if (fontData === reading) fontData = null;
+    });
+    fontData = reading;
+  }
+  return fontData;
+}
+
+/** Fonts for `ImageResponse`: the site's display face (700: Latin, Latin Extended, Vietnamese) and body face (500). */
 export async function ogFonts() {
-  const dir = join(process.cwd(), "assets/fonts");
-  const files = [
-    [DISPLAY, 700, "SpaceGrotesk-Bold-latin.ttf"],
-    [DISPLAY, 700, "SpaceGrotesk-Bold-latin-ext.ttf"],
-    [SANS, 500, "Inter-Medium-latin.ttf"],
-    [SANS, 500, "Inter-Medium-latin-ext.ttf"],
-  ] as const;
-  return Promise.all(
-    files.map(async ([name, weight, file]) => ({
-      name,
-      data: await readFile(join(dir, file)),
-      weight,
-      style: "normal" as const,
-    })),
-  );
+  const data = await readFontFiles();
+  return FONT_FILES.map(([name, weight], i) => ({ name, data: data[i], weight, style: "normal" as const }));
+}
+
+/** Glyph widths of the display face, from its three subset files in fallback order (`DISPLAY_STACK`). */
+export async function displayAdvance(): Promise<AdvanceEm> {
+  const data = await readFontFiles();
+  const display = FONT_FILES.flatMap(([name], i) => (name === SANS ? [] : [readAdvances(data[i])]));
+  return advanceFromTables(display);
 }
 
 const PAD_X = 72;
-/** Width of the card's text column: the 1200 px image less the padding each side. */
-export const OG_TEXT_WIDTH = OG_SIZE.width - 2 * PAD_X;
-
-/** Largest `#tag` size; short tags use it. */
-const TAG_FONT_SIZE_MAX = 168;
-/** Smallest `#tag` size: a name too long for one line at this size wraps (ETS allows 200 characters). */
-const TAG_FONT_SIZE_MIN = 56;
-
-/**
- * Advance width, in em, of `#`, `_`, digits and ASCII letters in
- * `SpaceGrotesk-Bold-latin.ttf`, read from the font's `hmtx` table. Re-measure
- * if the font file changes.
- */
-const DISPLAY_ADVANCE_EM: Record<string, number> = {
-  "#": 0.636, _: 0.62,
-  "0": 0.648, "1": 0.452, "2": 0.594, "3": 0.608, "4": 0.636,
-  "5": 0.6, "6": 0.618, "7": 0.554, "8": 0.6, "9": 0.618,
-  a: 0.578, b: 0.638, c: 0.586, d: 0.638, e: 0.577, f: 0.436, g: 0.638, h: 0.616, i: 0.266,
-  j: 0.268, k: 0.564, l: 0.266, m: 0.854, n: 0.616, o: 0.612, p: 0.638, q: 0.638, r: 0.396,
-  s: 0.524, t: 0.456, u: 0.616, v: 0.548, w: 0.784, x: 0.592, y: 0.616, z: 0.518,
-  A: 0.634, B: 0.664, C: 0.644, D: 0.666, E: 0.554, F: 0.534, G: 0.662, H: 0.656, I: 0.264,
-  J: 0.61, K: 0.626, L: 0.542, M: 0.882, N: 0.67, O: 0.676, P: 0.604, Q: 0.676, R: 0.632,
-  S: 0.606, T: 0.588, U: 0.672, V: 0.618, W: 0.898, X: 0.644, Y: 0.624, Z: 0.576,
-};
-/**
- * Width for any other character: at least the font's widest glyph (1.014 em)
- * and a full-width Japanese or Chinese character (1 em).
- */
-const DISPLAY_ADVANCE_EM_OTHER = 1.02;
-
-/** Width of `#tag` in em, in the display font. `tag` has no leading `#`. */
-export function tagWidthEm(tag: string): number {
-  let width = DISPLAY_ADVANCE_EM["#"];
-  for (const char of tag) width += DISPLAY_ADVANCE_EM[char] ?? DISPLAY_ADVANCE_EM_OTHER;
-  return width;
-}
-
-/**
- * Font size for `#tag` on the card: as large as fits the text column on one
- * line, between the minimum and the maximum. Sized from the glyph widths, not
- * the character count: 30 M's are more than three times as wide as 30 l's.
- */
-export function tagFontSize(tag: string): number {
-  const fit = Math.floor(OG_TEXT_WIDTH / tagWidthEm(tag));
-  return Math.max(TAG_FONT_SIZE_MIN, Math.min(TAG_FONT_SIZE_MAX, fit));
-}
 
 /** The `#tag` mark of `app/icon.svg`, as a data URI for `<img>`. */
 const ICON_SRC = `data:image/svg+xml,${encodeURIComponent(
@@ -164,69 +158,218 @@ function Frame({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** The coin glyph of `components/site/CoinMark.tsx`, drawn at `size` px. */
-function Coin({ size }: { size: number }) {
-  return (
-    <div
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size,
-        background: OG_COLORS.coin,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <div
-        style={{
-          width: size * 0.545,
-          height: size * 0.545,
-          borderRadius: size,
-          border: `${Math.max(2, Math.round(size * 0.09))}px solid ${OG_COLORS.coinRing}`,
-        }}
-      />
-    </div>
-  );
+// ---------------------------------------------------------------------------
+// Tag cards (tagcaster-88r.46): the Farcaster embed (`miniapp`, 1200x800) and the link preview (`link`, 1200x630).
+
+export type TagCardKind = "miniapp" | "link";
+
+/** The `#` strokes of `app/icon.svg`, in its 32-unit box. */
+const MARK_PATH = "M13.5 5 11 27M21.5 5 19 27M5.5 12H27M5 20H26.5";
+
+/**
+ * Where each part of a tag card sits, in px, from the handoff mockups
+ * (`screenshots/embed-card-{miniapp,og}-{short,long}--generated--1200w--20261230-*.svg`). The link preview keeps
+ * 126 px clear at the bottom: X writes the site's name over the image's bottom left.
+ */
+const TAG_CARD_GEOMETRY = {
+  miniapp: { ...OG_MINIAPP_SIZE, padTop: 64, padBottom: 72, chipHeight: 67, chipFont: 42, chipGap: 22, lineFont: 50, lineGap: 30 },
+  link: { ...OG_SIZE, padTop: 52, padBottom: 126, chipHeight: 60, chipFont: 36, chipGap: 18, lineFont: 46, lineGap: 18 },
+} as const;
+
+/** Header row height: the wordmark's 64 px square. */
+const TAG_CARD_HEADER = 64;
+/** Least space between the header and the chip or tag. */
+const TAG_CARD_HEADER_GAP = 45;
+const TAG_LINE_HEIGHT = 1.02;
+const TAGLINE_LINE_HEIGHT = 1.2;
+/** How far the tag's clip reaches into each 72 px side margin. */
+const CLIP_BLEED = 48;
+
+/** The box a tag card's name gets (`layoutTag`): what is left between the header and the tagline, less the chip. */
+export function tagCardBox(kind: TagCardKind, hasChip: boolean): TagBox {
+  const g = TAG_CARD_GEOMETRY[kind];
+  const used =
+    g.padTop + TAG_CARD_HEADER + TAG_CARD_HEADER_GAP + g.lineFont * TAGLINE_LINE_HEIGHT + g.lineGap + g.padBottom;
+  return {
+    width: g.width - 2 * PAD_X,
+    height: g.height - used - (hasChip ? g.chipHeight + g.chipGap : 0),
+    lineHeight: TAG_LINE_HEIGHT,
+    maxLines: 3,
+    minFontSize: 56,
+    maxFontSize: 340,
+  };
+}
+
+/** An SVG as a data URI for `<img>`. */
+function svgSrc(width: number, height: number, body: string): string {
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`,
+  )}`;
 }
 
 /**
- * Card for `/tag/[name]`. `display` is the tag as ETS shows it, without `#`
- * (its display version, or the URL's name when the subgraph is not reachable).
+ * The ground: the icon's `#`, 1.118 times the card's height, centred vertically and 0.2195 heights in from the right
+ * edge, so it is cropped at the top, bottom and right.
  */
-export function TagCard({ display, hasCoin }: { display: string; hasCoin: boolean }) {
-  const size = tagFontSize(display);
+function groundSrc(width: number, height: number): string {
+  const scale = height / 19.672;
+  const x = width - 0.2195 * height - 16 * scale;
+  const y = height / 2 - 16 * scale;
+  return svgSrc(
+    width,
+    height,
+    `<rect width="${width}" height="${height}" fill="${TAG_CARD_COLORS.ground}"/>` +
+      `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${scale.toFixed(3)})" stroke="${TAG_CARD_COLORS.mark}" stroke-width="4" fill="none"><path d="${MARK_PATH}"/></g>`,
+  );
+}
+
+/** The wordmark's square: the icon inverted, a brand `#` on white. */
+const TAG_CARD_ICON_SRC = svgSrc(
+  64,
+  64,
+  `<rect width="64" height="64" rx="14" fill="#fff"/><g transform="scale(2)" stroke="${TAG_CARD_COLORS.ground}" stroke-width="4" fill="none"><path d="${MARK_PATH}"/></g>`,
+);
+
+/**
+ * A tag card. `layout` is the tag's size and lines (`layoutTag` in `tagCardBox(kind, chip !== null)`), `chip` the
+ * cast-count label or null, `line` the tagline.
+ */
+export function TagCard({
+  kind,
+  layout,
+  chip,
+  line,
+}: {
+  kind: TagCardKind;
+  layout: TagLayout;
+  chip: string | null;
+  line: string;
+}) {
+  const g = TAG_CARD_GEOMETRY[kind];
   return (
-    <Frame>
-      <div style={{ display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", alignItems: "center", ...KICKER }}>
-          <span>TAGGED ON FARCASTER</span>
-          {hasCoin ? (
-            <div style={{ display: "flex", alignItems: "center", marginLeft: 28 }}>
-              <Coin size={26} />
-              <span style={{ marginLeft: 12, letterSpacing: 1 }}>TAG coin</span>
-            </div>
-          ) : null}
+    <div
+      style={{
+        width: "100%",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        position: "relative",
+        padding: `${g.padTop}px ${PAD_X}px ${g.padBottom}px`,
+        background: TAG_CARD_COLORS.ground,
+        color: TAG_CARD_COLORS.soft,
+        fontFamily: SANS,
+      }}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- next/og draws <img>, not next/image */}
+      <img
+        src={groundSrc(g.width, g.height)}
+        width={g.width}
+        height={g.height}
+        alt=""
+        style={{ position: "absolute", left: 0, top: 0 }}
+      />
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          height: TAG_CARD_HEADER,
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- next/og draws <img>, not next/image */}
+          <img src={TAG_CARD_ICON_SRC} width={64} height={64} alt="" style={{ marginRight: 20 }} />
+          <div
+            style={{
+              fontFamily: DISPLAY,
+              fontWeight: 700,
+              fontSize: 52,
+              lineHeight: 1,
+              letterSpacing: -1,
+              color: TAG_CARD_COLORS.text,
+            }}
+          >
+            {SITE_TITLE}
+          </div>
         </div>
         <div
           style={{
-            ...HEADLINE,
             display: "flex",
-            fontSize: size,
-            maxWidth: OG_TEXT_WIDTH,
-            // One line down to the minimum size; a longer tag wraps, and a
-            // tag longer than three lines is cut.
-            flexWrap: "wrap",
-            wordBreak: "break-all",
-            maxHeight: Math.ceil(size * 1.04 * 3),
+            alignItems: "center",
+            height: 57,
+            padding: "0 22px",
+            fontSize: 32,
+            lineHeight: 1,
+            border: `2px solid ${TAG_CARD_COLORS.pillBorder}`,
+            borderRadius: 999,
+            background: TAG_CARD_COLORS.ground,
+          }}
+        >
+          Testnet
+        </div>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", flexGrow: 1 }}>
+        {/*
+          The chip and the tag, clipped to the space between the header and the tagline: the tag is measured to fit,
+          and this is the guard for a glyph wider than its measure. The tagline's gap is padding, inside the clip,
+          so descenders still show. The clip reaches CLIP_BLEED px into each side margin (negative margin, equal
+          padding, so nothing moves): the tag is pulled left for its "#", and a letter such as A, V, W or j on a
+          later line reaches past the text edge.
+        */}
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "flex-end",
+            flexGrow: 1,
+            margin: `0 -${CLIP_BLEED}px`,
+            padding: `0 ${CLIP_BLEED}px ${g.lineGap}px`,
             overflow: "hidden",
           }}
         >
-          <span style={{ color: OG_COLORS.brand }}>#</span>
-          <span>{display}</span>
+          {chip ? (
+            <div style={{ display: "flex", marginBottom: g.chipGap }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  height: g.chipHeight,
+                  padding: "0 28px",
+                  fontSize: g.chipFont,
+                  lineHeight: 1,
+                  borderRadius: 999,
+                  background: TAG_CARD_COLORS.soft,
+                  color: TAG_CARD_COLORS.ground,
+                }}
+              >
+                {chip}
+              </div>
+            </div>
+          ) : null}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              fontFamily: DISPLAY_STACK,
+              fontWeight: 700,
+              fontSize: layout.fontSize,
+              lineHeight: TAG_LINE_HEIGHT,
+              // A touch tighter, and the "#" pulled back so its strokes, not its side bearing, line up with the text.
+              letterSpacing: "-0.01em",
+              marginLeft: "-0.03em",
+              color: TAG_CARD_COLORS.text,
+            }}
+          >
+            {layout.lines.map((text, i) => (
+              <div key={i} style={{ display: "flex", whiteSpace: "nowrap" }}>
+                {text}
+              </div>
+            ))}
+          </div>
         </div>
+        <div style={{ display: "flex", fontSize: g.lineFont, lineHeight: TAGLINE_LINE_HEIGHT }}>{line}</div>
       </div>
-    </Frame>
+    </div>
   );
 }
 
