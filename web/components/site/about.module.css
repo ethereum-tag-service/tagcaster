@@ -1,0 +1,88 @@
+/* The about page (site /about, mini app /mini/about). Mockup: screenshots/r2-info-page (tagcaster-88r.41). */
+.about {
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.lead {
+  font-size: 18px;
+  color: var(--tc-muted-strong);
+}
+
+/* Primary action: solid brand, full width. */
+.primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  margin: 20px 0 0;
+  padding: 0 20px;
+  border-radius: 8px;
+  background: var(--tc-brand);
+  color: #ffffff;
+  font-weight: 600;
+  text-align: center;
+}
+
+.primary:hover {
+  background: var(--tc-brand-hover);
+  color: #ffffff;
+  text-decoration: none;
+}
+
+/* Each section starts under a divider. */
+.section {
+  margin-top: 28px;
+  padding-top: 28px;
+  border-top: 1px solid var(--tc-border);
+}
+
+.section h2 {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+
+.section > p:last-child {
+  margin-bottom: 0;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+/* Soft-purple number circle. */
+.number {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--tc-chip-bg);
+  color: var(--tc-chip-text);
+  font-weight: 700;
+}
+
+.stepTitle {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.stepText {
+  display: block;
+  color: var(--tc-muted-strong);
+}
