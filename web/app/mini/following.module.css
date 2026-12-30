@@ -1,100 +1,168 @@
-/* The slim home's Following view: the view tabs, the row of followed tags, and each cast's followed-tag label. */
+/* The slim home: the underlined tabs, the row of followed tags, each cast's "You follow" label, and the empty and
+   error states. */
 .tabs {
   display: flex;
-  gap: 8px;
-  margin: 0 0 16px;
+  margin: -20px -16px 0;
+  border-bottom: 1px solid var(--tc-border);
 }
 
 .tab {
-  min-height: 44px;
+  flex: 1;
+  min-height: 48px;
   padding: 0 16px;
-  border: 1px solid var(--tc-border);
-  border-radius: 8px;
-  background: var(--tc-card);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
   color: var(--tc-muted-strong);
   font: inherit;
+  font-size: 16px;
   font-weight: 500;
   cursor: pointer;
 }
 
-.tab[aria-pressed="true"] {
-  border-color: var(--tc-text);
+.tab[aria-selected="true"] {
+  border-bottom-color: var(--tc-brand);
   color: var(--tc-text);
+  font-weight: 600;
 }
 
+/* One line of chips that scrolls sideways. */
 .row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
-  margin: 4px 0 0;
-}
-
-.followed {
-  display: inline-flex;
-  align-items: stretch;
+  margin: 0 -16px;
+  padding: 12px 16px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 0 16px;
   border: 1px solid var(--tc-input-border);
   border-radius: 999px;
   background: var(--tc-card);
   color: var(--tc-chip-text);
   font: inherit;
   font-size: 15px;
+  white-space: nowrap;
   cursor: pointer;
-  overflow-wrap: anywhere;
 }
 
-.followed .chip {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-  border-right: 0;
-}
-
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.chosen {
   background: var(--tc-brand);
   border-color: var(--tc-brand);
   color: #ffffff;
 }
 
+/* The chosen chip: its label and its × share the pill. */
+.chosen {
+  padding: 0 4px 0 0;
+  cursor: default;
+}
+
+.chipLabel {
+  min-height: 42px;
+  padding: 0 8px 0 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 .unfollow {
   min-width: 40px;
-  min-height: 44px;
-  padding: 0 12px 0 8px;
-  border: 1px solid var(--tc-input-border);
-  border-left: 0;
-  border-radius: 0 999px 999px 0;
-  background: var(--tc-card);
-  color: var(--tc-muted);
+  min-height: 42px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
   font: inherit;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
 }
 
-.unfollow:hover {
-  color: var(--tc-text);
+.message {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--tc-muted-strong);
 }
 
-.message {
-  min-height: 1px;
-  margin: 8px 0 12px;
-  font-size: 14px;
-  color: var(--tc-muted-strong);
+.message:empty {
+  display: none;
+}
+
+.tagPage {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+.timeline {
+  margin-top: 12px;
+}
+
+.topPanel {
+  padding-top: 16px;
 }
 
 .matched {
   margin: 0;
-  padding: 10px 16px 0;
-  font-size: 13px;
+  padding: 14px 16px 0;
+  font-size: 14px;
   color: var(--tc-muted);
   overflow-wrap: anywhere;
 }
 
-.prompt {
-  margin: 0 0 12px;
+.matchedTag {
+  color: var(--tc-chip-text);
+  font-weight: 600;
+}
+
+.intro {
+  margin: 0 0 16px;
+  font-size: 16px;
+  color: var(--tc-muted-strong);
+}
+
+/* Empty and error states: a title, a line, one button. */
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px 20px;
+  background: var(--tc-card);
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius);
+  text-align: center;
+}
+
+.stateTitle {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.stateText {
+  margin: 0;
   font-size: 15px;
   color: var(--tc-muted-strong);
+}
+
+@media (max-width: 480px) {
+  .state {
+    margin-inline: -16px;
+    border-radius: 0;
+    border-inline: 0;
+  }
 }

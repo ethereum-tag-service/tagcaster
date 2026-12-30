@@ -131,7 +131,7 @@ Key environment variables (full list: `.env.example`):
 
 - Subgraph filter: `tags_: { machineName_in: [...] }` (`getTagsFeed`, `feedWhere` kind `tags`); `tags_machineName_in` is refused by graph-node. Up to 100 names (`MAX_FEED_TAGS`); a record with several followed tags comes back once (checked 2026-12-29, `tagcaster-88r.11`).
 - Paging uses the feed's timestamp + id cursor, which does not depend on the tag set: after a follow or unfollow the next page continues from the same position with the new set.
-- The slim home (`web/app/mini/FollowingHome.tsx`) opens on Following inside Farcaster with at least one follow; otherwise (no follows, outside Farcaster, list unavailable) it shows the top tags, with a follow prompt when signed in with no follows. The row of followed tags filters the timeline (page state, not a URL) or unfollows (optimistic, put back with the API's message on failure).
+- The slim home (`web/app/mini/FollowingHome.tsx`) opens on Following inside Farcaster with at least one follow; otherwise (no follows, outside Farcaster, list unavailable) it shows the top tags, with a follow prompt when signed in with no follows. Tabs Following / Top tags. The row of followed tags (one line, scrolls sideways) filters the timeline (page state, not a URL) and links to the chosen tag's slim page; the chosen chip's × unfollows (optimistic, put back with "Couldn't unfollow #X. Try again soon." on failure). Copy and layout: bead `tagcaster-88r.41` notes.
 
 ### Viewer release
 

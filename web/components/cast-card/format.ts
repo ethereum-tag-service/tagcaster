@@ -12,6 +12,19 @@ export function formatUtcDate(date: Date): string {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
+/**
+ * Short age of `date` at `now` (Unix ms): "now" under a minute, "12m", "3h", "5d", then the UTC date ("28 Nov 2026").
+ * A date in the future (clock skew) reads "now".
+ */
+export function formatRelative(date: Date, now: number): string {
+  const seconds = Math.floor((now - date.getTime()) / 1000);
+  if (seconds < 60) return "now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h`;
+  if (seconds < 7 * 86_400) return `${Math.floor(seconds / 86_400)}d`;
+  return formatUtcDate(date);
+}
+
 const validDate =(date: Date): Date | null => (Number.isNaN(date.getTime()) ? null : date);
 
 /**

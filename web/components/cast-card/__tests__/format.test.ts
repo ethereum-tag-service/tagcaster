@@ -1,5 +1,24 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { dateFromUnixSeconds, parseIso, safeHttpUrl } from "@/components/cast-card/format";
+import { dateFromUnixSeconds, formatRelative, parseIso, safeHttpUrl } from "@/components/cast-card/format";
+
+describe("formatRelative", () => {
+  const now = Date.parse("2026-12-30T12:00:00Z");
+  const ago = (seconds: number) => new Date(now - seconds * 1000);
+  it.each([
+    [-30, "now"],
+    [0, "now"],
+    [59, "now"],
+    [60, "1m"],
+    [12 * 60 + 30, "12m"],
+    [3600, "1h"],
+    [23 * 3600 + 3599, "23h"],
+    [86_400, "1d"],
+    [6 * 86_400, "6d"],
+    [7 * 86_400, "23 Dec 2026"],
+  ])("%i seconds ago: %s", (seconds, expected) => {
+    expect(formatRelative(ago(seconds), now)).toBe(expected);
+  });
+});
 
 const originalTz = process.env.TZ;
 

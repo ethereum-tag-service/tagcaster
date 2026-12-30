@@ -99,9 +99,15 @@ export function withoutUnfollowed(cards: FollowingCard[], unfollowed: ReadonlySe
   });
 }
 
-/** "Followed tag: #base" or "Followed tags: #base, #nft", with each tag as the person followed it. */
-export function matchedLabel(matched: string[], follows: FollowedTag[]): string {
+/** The matched tags as the person followed them ("#Base"), in the record's order. */
+export function matchedNames(matched: string[], follows: FollowedTag[]): string[] {
   const display = new Map(follows.map((f) => [f.tag, f.display]));
-  const names = matched.map((m) => `#${display.get(m) ?? m}`);
-  return `${names.length === 1 ? "Followed tag" : "Followed tags"}: ${names.join(", ")}`;
+  return matched.map((m) => `#${display.get(m) ?? m}`);
+}
+
+/** "You follow #Base", "You follow #onchain and #Base", "You follow #a, #b and #c". */
+export function matchedLabel(matched: string[], follows: FollowedTag[]): string {
+  const names = matchedNames(matched, follows);
+  const list = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `You follow ${list}`;
 }

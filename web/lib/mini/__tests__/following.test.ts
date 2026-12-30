@@ -65,9 +65,10 @@ describe("matchedLabel", () => {
       { tag: "base", display: "Base" },
       { tag: "nft", display: "NFT" },
     ];
-    expect(matchedLabel(["base"], follows)).toBe("Followed tag: #Base");
-    expect(matchedLabel(["base", "nft"], follows)).toBe("Followed tags: #Base, #NFT");
-    expect(matchedLabel(["other"], follows)).toBe("Followed tag: #other");
+    expect(matchedLabel(["base"], follows)).toBe("You follow #Base");
+    expect(matchedLabel(["nft", "base"], follows)).toBe("You follow #NFT and #Base");
+    expect(matchedLabel(["base", "nft", "other"], follows)).toBe("You follow #Base, #NFT and #other");
+    expect(matchedLabel(["other"], follows)).toBe("You follow #other");
   });
 });
 

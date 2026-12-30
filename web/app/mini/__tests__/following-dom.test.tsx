@@ -5,7 +5,16 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { FOLLOW_PROMPT_COPY, FollowingHome } from "@/app/mini/FollowingHome";
+import {
+  FollowingHome,
+  LOAD_FAILED_TITLE,
+  NO_CASTS_TITLE,
+  NO_FOLLOWS_COPY,
+  NO_FOLLOWS_TITLE,
+  OUTSIDE_COPY,
+  SEE_TOP_TAGS,
+  TRY_AGAIN,
+} from "@/app/mini/FollowingHome";
 import { createMiniApiClient, createMiniAuthSource } from "@/lib/mini/api-client";
 import type { FollowedTag, FollowingCard, FollowingResponse } from "@/lib/mini/following";
 
@@ -71,10 +80,21 @@ const BASE: FollowedTag = { tag: "base", display: "Base" };
 const NFT: FollowedTag = { tag: "nft", display: "NFT" };
 
 const feed = (cards: FollowingCard[], nextCursor: string | null = null) => ({ cards, nextCursor, hiddenDeleted: 0 });
-const cardKeys = () => screen.queryAllByText(/^Followed tags?:/).map((p) => p.textContent);
+/** Each card's "You follow …" label, in order. */
+const cardKeys = () =>
+  Array.from(document.querySelectorAll("li > p"))
+    .map((p) => p.textContent ?? "")
+    .filter((t) => t.startsWith("You follow"));
 
 async function followingShown() {
   await waitFor(() => expect(screen.getByRole("heading", { name: "Following" })).toBeTruthy());
+}
+
+/** Chooses a tag in the row and waits until its × is there (the chip is chosen). */
+async function choose(display: string) {
+  const row = screen.getByRole("group", { name: "Tags you follow" });
+  fireEvent.click(within(row).getByRole("button", { name: display }));
+  await waitFor(() => expect(screen.getByRole("button", { name: `Unfollow ${display}` })).toBeTruthy());
 }
 
 afterEach(() => {
@@ -86,8 +106,9 @@ describe("FollowingHome (mounted)", () => {
     const api = fakeApi([], {}, { inside: false });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await waitFor(() => expect(screen.getByRole("heading", { name: "Top tags" }).closest("[hidden]")).toBeNull());
+    expect(screen.getByText(OUTSIDE_COPY)).toBeTruthy();
     expect(screen.getByText("top tags list")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Following" })).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
     expect(api.calls).toEqual([]);
   });
 
@@ -98,9 +119,10 @@ describe("FollowingHome (mounted)", () => {
         <FollowingHome topTags={TOP} client={api.client} />
       </StrictMode>,
     );
-    await waitFor(() => expect(screen.getByText(FOLLOW_PROMPT_COPY)).toBeTruthy());
-    expect(screen.getByRole("heading", { name: "Top tags" }).closest("[hidden]")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Following" })).toBeNull();
+    await waitFor(() => expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy());
+    expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE }).closest("[hidden]")).toBeNull();
+    expect(screen.queryByText(OUTSIDE_COPY)).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
     // The effect StrictMode cleans up sends nothing: one GET.
     await act(() => new Promise((r) => setTimeout(r, 20)));
     expect(api.reads()).toEqual(["/api/following"]);
@@ -118,14 +140,50 @@ describe("FollowingHome (mounted)", () => {
     const api = fakeApi([BASE, NFT], { "": feed([card("2", ["base", "nft"]), card("1", ["nft"])]) });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
-    expect(cardKeys()).toEqual(["Followed tags: #Base, #NFT", "Followed tag: #NFT"]);
+    expect(cardKeys()).toEqual(["You follow #Base and #NFT", "You follow #NFT"]);
+    expect(screen.getByRole("tab", { name: "Following" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("heading", { name: "Top tags", hidden: true }).closest("[hidden]")).not.toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Top tags" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.queryByRole("heading", { name: "Following" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Top tags" }).closest("[hidden]")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Following" }));
+    expect(screen.queryByText(OUTSIDE_COPY)).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
     await followingShown();
+  });
+
+  it("the × shows only on the chosen chip", async () => {
+    const api = fakeApi([BASE, NFT], { "": feed([card("1", ["nft"])]), "?tag=nft": feed([card("1", ["nft"])]) });
+    render(<FollowingHome topTags={TOP} client={api.client} />);
+    await followingShown();
+    expect(screen.queryAllByRole("button", { name: /^Unfollow/ })).toEqual([]);
+    await choose("#NFT");
+    expect(screen.getAllByRole("button", { name: /^Unfollow/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Unfollow #NFT"]);
+  });
+
+  it("no casts yet: 'See top tags' switches to the Top tags tab", async () => {
+    const api = fakeApi([BASE], { "": feed([]) });
+    render(<FollowingHome topTags={TOP} client={api.client} />);
+    await followingShown();
+    expect(screen.getByRole("heading", { name: NO_CASTS_TITLE })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: SEE_TOP_TAGS }));
+    expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("top tags list").closest("[hidden]")).toBeNull();
+  });
+
+  it("casts didn't load: 'Try again' asks for the timeline again", async () => {
+    // The subgraph is down (feed null) for the first answer; the second has a cast.
+    const pages: Record<string, FollowingResponse["feed"]> = { "": null };
+    const api = fakeApi([BASE], pages);
+    render(<FollowingHome topTags={TOP} client={api.client} />);
+    await followingShown();
+    await waitFor(() => expect(screen.getByRole("heading", { name: LOAD_FAILED_TITLE })).toBeTruthy());
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load records from the ETS subgraph right now.");
+    pages[""] = feed([card("1", ["base"])]);
+    fireEvent.click(screen.getByRole("button", { name: TRY_AGAIN }));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #Base"]));
+    expect(api.reads()).toEqual(["/api/following", "/api/following"]);
   });
 
   it("load older appends the next page by cursor, never a card twice", async () => {
@@ -143,79 +201,92 @@ describe("FollowingHome (mounted)", () => {
     expect(screen.queryByRole("button", { name: "Load older casts" })).toBeNull();
   });
 
-  it("a tag in the row filters to it; All goes back", async () => {
+  it("a tag in the row filters to it and links to its slim tag page; All goes back", async () => {
     const api = fakeApi([BASE, NFT], {
       "": feed([card("2", ["base"]), card("1", ["nft"])]),
       "?tag=nft": feed([card("1", ["nft"])]),
     });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
+    expect(screen.queryByRole("link", { name: /^Open the/ })).toBeNull();
     const row = screen.getByRole("group", { name: "Tags you follow" });
     fireEvent.click(within(row).getByRole("button", { name: "#NFT" }));
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #NFT"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT"]));
     expect(within(row).getByRole("button", { name: "#NFT" }).getAttribute("aria-pressed")).toBe("true");
+    const link = screen.getByRole("link", { name: /^Open the #NFT page/ });
+    expect(link.getAttribute("href")).toBe("/mini/tag/nft");
     fireEvent.click(within(row).getByRole("button", { name: "All" }));
     await waitFor(() => expect(cardKeys()).toHaveLength(2));
+    expect(screen.queryByRole("link", { name: /^Open the/ })).toBeNull();
     expect(api.reads()).toEqual(["/api/following", "/api/following?tag=nft", "/api/following"]);
   });
 
-  it("unfollow from the row: gone at once; on failure it comes back with the API's message", async () => {
-    const api = fakeApi([BASE, NFT], { "": feed([card("2", ["base"]), card("1", ["nft"])]) });
+  it("unfollow from the chosen chip: gone at once; on failure it comes back with the message", async () => {
+    const api = fakeApi([BASE, NFT], { "": feed([card("2", ["base"]), card("1", ["nft"])]), "?tag=base": feed([card("2", ["base"])]) });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
+    await choose("#Base");
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #Base"]));
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     expect(screen.queryByRole("button", { name: "#Base" })).toBeNull();
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     expect(api.writes()[0]).toMatchObject({ method: "DELETE", path: "/api/follows/base" });
 
-    const message = "Follows are unavailable right now. Try again soon.";
-    await act(async () => api.writes()[0].respond(503, { error: { code: "unavailable", message } }));
+    await act(async () => api.writes()[0].respond(503, { error: { code: "unavailable", message: "Follows are unavailable right now." } }));
     await waitFor(() => expect(screen.getByRole("button", { name: "#Base" })).toBeTruthy());
-    expect(screen.getByRole("status").textContent).toBe(message);
-    expect(cardKeys()).toHaveLength(2);
+    expect(screen.getByRole("status").textContent).toBe("Couldn't unfollow #Base. Try again soon.");
+    expect(screen.getByRole("button", { name: "Unfollow #Base" })).toBeTruthy();
+    expect(cardKeys()).toEqual(["You follow #Base"]);
   });
 
-  it("a successful unfollow drops the casts that carried only that tag and keeps the rest", async () => {
-    const api = fakeApi([BASE, NFT], { "": feed([card("3", ["base", "nft"]), card("2", ["base"]), card("1", ["nft"])]) });
+  it("a successful unfollow goes back to All and drops the casts that carried only that tag", async () => {
+    const api = fakeApi([BASE, NFT], {
+      // The fake's list still has Base after the DELETE, like an answer read before it.
+      "": feed([card("3", ["base", "nft"]), card("2", ["base"]), card("1", ["nft"])]),
+      "?tag=base": feed([card("3", ["base", "nft"]), card("2", ["base"])]),
+    });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
+    await choose("#Base");
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #NFT", "Followed tag: #NFT"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT", "You follow #NFT"]));
     expect(screen.queryByRole("button", { name: "#Base" })).toBeNull();
+    expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
-  it("unfollowing the last tag shows the top tags with the follow prompt", async () => {
-    const api = fakeApi([BASE], { "": feed([card("1", ["base"])]) });
+  it("unfollowing the last tag shows 'Follow a tag' with the top tags", async () => {
+    const api = fakeApi([BASE], { "": feed([card("1", ["base"])]), "?tag=base": feed([card("1", ["base"])]) });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
+    await choose("#Base");
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await waitFor(() => expect(screen.getByText(FOLLOW_PROMPT_COPY)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy());
     expect(screen.queryByRole("heading", { name: "Following" })).toBeNull();
   });
 
   it("a newest page read before an unfollow, answered after it, does not put the tag back", async () => {
     const api = fakeApi([BASE, NFT], {
-      "": feed([card("2", ["base"]), card("1", ["nft"])]),
-      "?tag=nft": feed([card("3", ["nft", "base"]), card("1", ["nft"])]),
-    }, { hold: (path) => path === "/api/following?tag=nft" });
+      "": feed([card("3", ["nft", "base"]), card("1", ["nft"])]),
+      "?tag=base": feed([card("3", ["nft", "base"])]),
+    }, { hold: (path) => path === "/api/following?tag=base" });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
-    const row = screen.getByRole("group", { name: "Tags you follow" });
-    fireEvent.click(within(row).getByRole("button", { name: "#NFT" }));
-    await waitFor(() => expect(api.read("/api/following?tag=nft")).toBeTruthy());
+    await choose("#Base");
+    await waitFor(() => expect(api.read("/api/following?tag=base")).toBeTruthy());
 
-    // The GET (which read Base as followed) is still out; the DELETE answers first.
+    // The GET (which read Base as followed) is still out; the DELETE answers first, and the reload of All (whose
+    // answer the fake also reads with Base listed) comes back before the held GET.
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await act(async () => api.read("/api/following?tag=nft")!.answer!());
+    await act(async () => api.read("/api/following?tag=base")!.answer!());
 
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #NFT", "Followed tag: #NFT"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT", "You follow #NFT"]));
     expect(screen.queryByRole("button", { name: "#Base" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Unfollow #Base" })).toBeNull();
   });
@@ -227,19 +298,19 @@ describe("FollowingHome (mounted)", () => {
     }, { hold: (path) => path === "/api/following?tag=base" });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
-    fireEvent.click(screen.getByRole("button", { name: "#Base" }));
+    await choose("#Base");
     await waitFor(() => expect(api.read("/api/following?tag=base")).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await waitFor(() => expect(screen.getByText(FOLLOW_PROMPT_COPY)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy());
     await act(async () => api.read("/api/following?tag=base")!.answer!());
     await act(() => new Promise((r) => setTimeout(r, 20)));
 
-    expect(screen.getByText(FOLLOW_PROMPT_COPY)).toBeTruthy();
+    expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Following" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Following" })).toBeNull();
+    expect(screen.queryByRole("tab")).toBeNull();
   });
 
   it("a tag chosen while an unfollow of the filtered tag is out stays chosen when it answers", async () => {
@@ -252,17 +323,17 @@ describe("FollowingHome (mounted)", () => {
     await followingShown();
     const row = screen.getByRole("group", { name: "Tags you follow" });
     fireEvent.click(within(row).getByRole("button", { name: "#Base" }));
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #Base"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #Base"]));
 
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     fireEvent.click(within(row).getByRole("button", { name: "#NFT" }));
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #NFT"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT"]));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
     await act(() => new Promise((r) => setTimeout(r, 20)));
 
     expect(within(row).getByRole("button", { name: "#NFT" }).getAttribute("aria-pressed")).toBe("true");
-    expect(cardKeys()).toEqual(["Followed tag: #NFT"]);
+    expect(cardKeys()).toEqual(["You follow #NFT"]);
     expect(api.reads()).toEqual(["/api/following", "/api/following?tag=base", "/api/following?tag=nft"]);
   });
 
@@ -270,18 +341,21 @@ describe("FollowingHome (mounted)", () => {
     // The page's list never has "fresh": it was followed on another device after the newest page was read.
     const api = fakeApi([BASE, NFT], {
       "": feed([card("4", ["base"]), card("3", ["nft"])], "c1"),
+      "?tag=base": feed([card("4", ["base"])]),
       "?cursor=c1": feed([card("2", ["fresh"]), card("1", ["base"])]),
     });
     render(<FollowingHome topTags={TOP} client={api.client} />);
     await followingShown();
+    await choose("#Base");
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #NFT"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT"]));
 
-    const older = screen.getByRole("button", { name: "Load older casts" });
+    const older = await screen.findByRole("button", { name: "Load older casts" });
+    await waitFor(() => expect(older).toHaveProperty("disabled", false));
     fireEvent.click(older);
     // The older page was read with Base still listed (the fake's list): its Base card is dropped, Fresh's stays.
-    await waitFor(() => expect(cardKeys()).toEqual(["Followed tag: #NFT", "Followed tag: #fresh"]));
+    await waitFor(() => expect(cardKeys()).toEqual(["You follow #NFT", "You follow #fresh"]));
   });
 });

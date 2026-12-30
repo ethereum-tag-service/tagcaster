@@ -6,7 +6,7 @@ import { getTopTags } from "@/lib/subgraph";
 import { hashtag } from "@/lib/view/format";
 import { MINI_LINKS, siteUrl } from "@/lib/view/link-scheme";
 import { loadSubgraph } from "@/lib/view/load";
-import { windowNote } from "@/lib/view/totals";
+import { plural, windowNote } from "@/lib/view/totals";
 import { FollowingHome } from "./FollowingHome";
 import styles from "./mini.module.css";
 
@@ -34,7 +34,7 @@ export default function MiniHome() {
         }
       />
       <a href={siteUrl("/")} className={styles.site}>
-        Full feed on tagcaster.app
+        Full feed on tagcaster.app <span aria-hidden="true">↗</span>
       </a>
     </main>
   );
@@ -52,10 +52,7 @@ async function TopTags() {
         {top.value.tags.map((t) => (
           <li key={t.id}>
             <a href={MINI_LINKS.tagHref(t.machineName)}>{hashtag(t.display)}</a>
-            <span className={styles.count}>
-              {t.recordCount}
-              <span className="sr-only">{t.recordCount === 1 ? " record" : " records"}</span>
-            </span>
+            <span className={styles.count}>{plural(t.recordCount, "record", "records")}</span>
           </li>
         ))}
       </ol>
