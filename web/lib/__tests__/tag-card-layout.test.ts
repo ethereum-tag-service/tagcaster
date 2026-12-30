@@ -119,6 +119,23 @@ describe("fonts", () => {
     expect(advance("ữ".normalize("NFD"))).toBe(advance("ữ"));
     expect(advance("気")).toBe(1);
   });
+
+  it("measures what the fonts lack so it cannot be drawn wider than measured", async () => {
+    const advance = await displayAdvance();
+    expect(advance("🎉")).toBe(1.2);
+    expect(advance("🇻🇳")).toBe(1.2);
+    // A keycap is drawn as its digit and two missing-glyph boxes, not as an emoji.
+    expect(advance("1\uFE0F\u20E3")).toBeCloseTo(advance("1") + 2 * 1.02, 6);
+    // A spacing mark takes room; only nonspacing and enclosing marks take none.
+    expect(advance("\u0903")).toBe(1.02);
+    expect(advance("\u0903".repeat(199))).toBeCloseTo(199 * 1.02, 6);
+    expect(advance("a\u0903")).toBeCloseTo(0.578 + 1.02, 6);
+    expect(advance("a\u20DD")).toBe(0.578);
+    // An Arabic ligature word is one character several em wide.
+    expect(advance("\uFDFD")).toBeGreaterThanOrEqual(4);
+    // A Devanagari conjunct of a hundred letters is one cluster.
+    expect(advance("क" + "्क".repeat(99))).toBeGreaterThan(100);
+  });
 });
 
 describe("splitTagWords", () => {
@@ -282,5 +299,24 @@ describe("layoutTag", () => {
     const { fontSize, lines } = layoutTag("bitcoinmaximalistsclub", tagCardBox("link", true), advance);
     expect(lines).toEqual(["#bitcoinmaximalistsclub"]);
     expect(fontSize).toBeGreaterThanOrEqual(56);
+  });
+
+  it("draws a cluster too wide for a line at the smallest size as an ellipsis", () => {
+    for (const box of boxes) {
+      const conjunct = "क" + "्क".repeat(99);
+      expect(layoutTag(conjunct, box, advance).lines).toEqual(["#…"]);
+      expect(layoutTag(`go${conjunct}`, box, advance).lines.join("")).toBe("#go…");
+      expect(layoutTag("\u0903".repeat(199), box, advance).lines).toEqual(["#…"]);
+      // A cluster that fits at the smallest size is kept.
+      expect(layoutTag("\uFDFD".repeat(5), box, advance).lines.join("")).toBe(`#${"\uFDFD".repeat(5)}`);
+    }
+  });
+
+  it("fits keycaps, spacing marks and ligature words by their measure", () => {
+    for (const box of boxes) {
+      expectFits("1\uFE0F\u20E32\uFE0F\u20E33\uFE0F\u20E3go", box);
+      expectFits("\uFDFD".repeat(12), box);
+      expectFits(`ab${"\u0915\u0903".repeat(60)}`, box);
+    }
   });
 });

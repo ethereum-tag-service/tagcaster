@@ -13,3 +13,10 @@ The Latin and Latin Extended files are the subsets published by Fontsource (`@fo
 Each Space Grotesk file is registered under its own family name (`Space Grotesk`, `Space Grotesk Latin Ext`, `Space Grotesk Vietnamese`), and the tag cards list all three in that order. `next/og` draws a family from one file per weight, so a second file under the same name is never used: before 2026-12-30 the Latin Extended file was registered as `Space Grotesk` and letters such as ń fell back to a thinner face. The two Inter files still share the name `Inter`; the cards' Inter text is ASCII.
 
 `next/og` fetches glyphs these files lack (Japanese, Chinese) from Google Fonts when it draws a card, in a lighter weight. The tag cards measure the tag from the Space Grotesk files themselves (`readAdvances` in `lib/tag-card-layout.ts`), so nothing needs re-measuring when a file changes.
+
+Known limits of `next/og` (16.4) with tags in other scripts, checked 2026-12-30:
+
+- Arabic: drawing fails (the fetched Arabic font has a GSUB lookup next/og cannot read, `lookupType: 5 - substFormat: 3`). `tagCardImage` then draws the site card, cached for a minute.
+- Hebrew and other right-to-left scripts: drawn left to right in stored order (no bidi), so the letters read reversed.
+- Keycaps (1️⃣): drawn as the digit and two missing-glyph boxes, not as an emoji. Measured that way.
+- Characters with no glyph anywhere draw as a box; the tag area is clipped, so nothing wider than measured paints over the tagline.

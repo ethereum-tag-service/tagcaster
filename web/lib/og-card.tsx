@@ -26,6 +26,12 @@ export const OG_MINIAPP_SIZE = { width: 1200, height: 800 } as const;
  */
 export const OG_CACHE_CONTROL = "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
 
+/**
+ * Caching for a tag card drawn while the subgraph failed (no tag info, or no cast count): a minute, so the full
+ * card replaces it soon instead of a day later.
+ */
+export const OG_CACHE_CONTROL_DEGRADED = "public, max-age=60, s-maxage=60, stale-while-revalidate=60";
+
 /** The palette of `app/globals.css`. */
 export const OG_COLORS = {
   ground: "#f7f6f3",
@@ -300,46 +306,61 @@ export function TagCard({
           Testnet
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", flexGrow: 1 }}>
-        {chip ? (
-          <div style={{ display: "flex", marginBottom: g.chipGap }}>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                height: g.chipHeight,
-                padding: "0 28px",
-                fontSize: g.chipFont,
-                lineHeight: 1,
-                borderRadius: 999,
-                background: TAG_CARD_COLORS.soft,
-                color: TAG_CARD_COLORS.ground,
-              }}
-            >
-              {chip}
-            </div>
-          </div>
-        ) : null}
+      <div style={{ display: "flex", flexDirection: "column", flexGrow: 1 }}>
+        {/*
+          The chip and the tag, clipped to the space between the header and the tagline: the tag is measured to fit,
+          and this is the guard for a glyph wider than its measure. The tagline's gap is padding, inside the clip,
+          so descenders still show.
+        */}
         <div
           style={{
             display: "flex",
             flexDirection: "column",
-            marginBottom: g.lineGap,
-            fontFamily: DISPLAY_STACK,
-            fontWeight: 700,
-            fontSize: layout.fontSize,
-            lineHeight: TAG_LINE_HEIGHT,
-            // A touch tighter, and the "#" pulled back so its strokes, not its side bearing, line up with the text.
-            letterSpacing: "-0.01em",
-            marginLeft: "-0.03em",
-            color: TAG_CARD_COLORS.text,
+            justifyContent: "flex-end",
+            flexGrow: 1,
+            paddingBottom: g.lineGap,
+            overflow: "hidden",
           }}
         >
-          {layout.lines.map((text, i) => (
-            <div key={i} style={{ display: "flex", whiteSpace: "nowrap" }}>
-              {text}
+          {chip ? (
+            <div style={{ display: "flex", marginBottom: g.chipGap }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  height: g.chipHeight,
+                  padding: "0 28px",
+                  fontSize: g.chipFont,
+                  lineHeight: 1,
+                  borderRadius: 999,
+                  background: TAG_CARD_COLORS.soft,
+                  color: TAG_CARD_COLORS.ground,
+                }}
+              >
+                {chip}
+              </div>
             </div>
-          ))}
+          ) : null}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              fontFamily: DISPLAY_STACK,
+              fontWeight: 700,
+              fontSize: layout.fontSize,
+              lineHeight: TAG_LINE_HEIGHT,
+              // A touch tighter, and the "#" pulled back so its strokes, not its side bearing, line up with the text.
+              letterSpacing: "-0.01em",
+              marginLeft: "-0.03em",
+              color: TAG_CARD_COLORS.text,
+            }}
+          >
+            {layout.lines.map((text, i) => (
+              <div key={i} style={{ display: "flex", whiteSpace: "nowrap" }}>
+                {text}
+              </div>
+            ))}
+          </div>
         </div>
         <div style={{ display: "flex", fontSize: g.lineFont, lineHeight: TAGLINE_LINE_HEIGHT }}>{line}</div>
       </div>

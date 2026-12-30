@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: vi.fn(),
+}));
 vi.mock("@/lib/subgraph", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/subgraph")>()),
   getTag: vi.fn(async () => {
@@ -13,11 +18,16 @@ vi.mock("@/lib/subgraph", async (importOriginal) => ({
 
 import { GET as tagOg } from "@/app/(site)/tag/[name]/og/route";
 import { GET as tagMiniAppOg } from "@/app/(site)/tag/[name]/og/miniapp/route";
+import { GET as siteOg } from "@/app/og/route";
+import { after } from "next/server";
 import { getAllTags, getTag, type AllTags, type TagInfo } from "@/lib/subgraph";
 import { LINK_PREVIEW_LINE, TAGLINES } from "@/lib/tag-card-layout";
-import { CAST_COUNT_TIMEOUT_MS, tagCardProps } from "@/lib/tag-og-image";
+import { SUBGRAPH_DEADLINE_MS, tagCardContent, type TagCardContent } from "@/lib/tag-og-image";
 
 const ctx = (name: string) => ({ params: Promise.resolve({ name }) });
+
+const DAY = "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
+const MINUTE = "public, max-age=60, s-maxage=60, stale-while-revalidate=60";
 
 /** Width and height from a PNG's IHDR chunk. */
 async function pngSize(response: Response): Promise<{ width: number; height: number; bytes: number }> {
@@ -26,7 +36,12 @@ async function pngSize(response: Response): Promise<{ width: number; height: num
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length };
 }
 
-const tagInfo = (display: string): TagInfo => ({ id: "1", machineName: display.toLowerCase(), displayVersion: `#${display}`, coin: null });
+const tagInfo = (display: string): TagInfo => ({
+  id: "1",
+  machineName: display.toLowerCase(),
+  displayVersion: `#${display}`,
+  coin: null,
+});
 const allTags = (counts: Record<string, number>): AllTags => ({
   tags: Object.entries(counts).map(([machineName, recordCount], i) => ({
     id: String(i + 1),
@@ -39,6 +54,17 @@ const allTags = (counts: Record<string, number>): AllTags => ({
   firstRecordAt: 1_767_000_000,
 });
 
+/** The card's props; fails the test for a missing tag or an invalid name. */
+function card(content: TagCardContent | null) {
+  if (content?.kind !== "card") throw new Error(`expected a card, got ${JSON.stringify(content)}`);
+  return content.props;
+}
+
+/** First 16 hex digits of the SHA-256 of a response body. */
+async function digest(response: Response): Promise<string> {
+  return createHash("sha256").update(Buffer.from(await response.arrayBuffer())).digest("hex").slice(0, 16);
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -46,13 +72,11 @@ afterEach(() => {
 describe("tag card images on a subgraph outage", () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
 
-  it("/og stays 1200x630 PNG", async () => {
-    const response = await tagOg(new Request("https://x/tag/bitcoin/og"), ctx("bitcoin"));
+  it("/og stays 1200x630 PNG, cached for a minute", async () => {
+    const response = await tagOg(new Request("https://x/tag/bitcoin/og?v=2"), ctx("bitcoin"));
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
-    expect(response.headers.get("cache-control")).toBe(
-      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-    );
+    expect(response.headers.get("cache-control")).toBe(MINUTE);
     expect(await pngSize(response)).toMatchObject({ width: 1200, height: 630 });
   });
 
@@ -63,7 +87,7 @@ describe("tag card images on a subgraph outage", () => {
       const response = await tagMiniAppOg(new Request(`https://x/tag/x/og/miniapp`), ctx(encodeURIComponent(name)));
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("image/png");
-      expect(response.headers.get("cache-control")).toContain("max-age=3600");
+      expect(response.headers.get("cache-control")).toBe(MINUTE);
       const { width, height, bytes } = await pngSize(response);
       expect({ width, height }).toEqual({ width: 1200, height: 800 });
       expect(width * 2).toBe(height * 3);
@@ -78,9 +102,13 @@ describe("tag card images on a subgraph outage", () => {
 
   it("draws the URL's name with no chip, and a tagline that needs none", async () => {
     // "bizarrebeasts" hashes to E, which needs the chip.
-    const props = await tagCardProps("BizarreBeasts", "miniapp");
-    expect(props).toMatchObject({ kind: "miniapp", chip: null, line: "You follow people. Now follow this." });
-    expect(props?.layout.lines).toEqual(["#Bizarre", "Beasts"]);
+    const content = await tagCardContent("BizarreBeasts", "miniapp");
+    expect(content).toMatchObject({
+      kind: "card",
+      degraded: true,
+      props: { kind: "miniapp", chip: null, line: "You follow people. Now follow this." },
+    });
+    expect(card(content).layout.lines).toEqual(["#Bizarre", "Beasts"]);
   });
 });
 
@@ -90,47 +118,142 @@ describe("tag card content", () => {
   it("shows the tag as ETS shows it, the rounded count, and the kind's line", async () => {
     vi.mocked(getTag).mockResolvedValue(tagInfo("BizarreBeasts"));
     vi.mocked(getAllTags).mockResolvedValue(allTags({ bizarrebeasts: 312, gm: 4 }));
-    const miniapp = await tagCardProps("bizarrebeasts", "miniapp");
-    expect(miniapp).toMatchObject({ chip: "300+ casts", line: TAGLINES[4] });
+    const miniapp = await tagCardContent("bizarrebeasts", "miniapp");
+    expect(miniapp).toMatchObject({ kind: "card", degraded: false, props: { chip: "300+ casts", line: TAGLINES[4] } });
     // The display version, split at its capital: two lines at a larger size than one would allow.
-    expect(miniapp?.layout.lines).toEqual(["#Bizarre", "Beasts"]);
-    expect(await tagCardProps("bizarrebeasts", "link")).toMatchObject({ chip: "300+ casts", line: LINK_PREVIEW_LINE });
+    expect(card(miniapp).layout.lines).toEqual(["#Bizarre", "Beasts"]);
+    expect(await tagCardContent("bizarrebeasts", "link")).toMatchObject({
+      props: { chip: "300+ casts", line: LINK_PREVIEW_LINE },
+    });
   });
 
-  it("shows no chip under 10 casts, or for a tag with no records on the channel", async () => {
+  it("shows no chip under 10 casts, or for a tag with no records on the channel; not degraded", async () => {
     vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
     vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 9 }));
-    expect(await tagCardProps("gm", "link")).toMatchObject({ chip: null });
-    expect(await tagCardProps("farcaster", "link")).toMatchObject({ chip: null });
+    expect(await tagCardContent("gm", "link")).toMatchObject({ kind: "card", degraded: false, props: { chip: null } });
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ farcaster: 40 }));
+    expect(await tagCardContent("gm", "link")).toMatchObject({ kind: "card", degraded: false, props: { chip: null } });
   });
 
-  it("shows no chip when the count errors", async () => {
+  it("is missing when ETS has no such tag, whatever the count", async () => {
+    vi.mocked(getTag).mockResolvedValue(null);
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
+    expect(await tagCardContent("notatag", "link")).toEqual({ kind: "missing" });
+    expect(await tagCardContent("notatag", "miniapp")).toEqual({ kind: "missing" });
+  });
+
+  it("shows no chip when the count errors, and is degraded", async () => {
     vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
     vi.mocked(getAllTags).mockRejectedValue(new Error("Subgraph request timed out"));
-    expect(await tagCardProps("gm", "miniapp")).toMatchObject({ chip: null, layout: { lines: ["#GM"] } });
+    expect(await tagCardContent("gm", "miniapp")).toMatchObject({
+      kind: "card",
+      degraded: true,
+      props: { chip: null, layout: { lines: ["#GM"] } },
+    });
   });
 
-  it(`shows no chip when the count takes more than ${CAST_COUNT_TIMEOUT_MS} ms`, async () => {
+  it(`shows no chip when the count takes more than ${SUBGRAPH_DEADLINE_MS} ms, and lets it finish after the response`, async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.mocked(after).mockClear();
     vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
     vi.mocked(getAllTags).mockReturnValue(new Promise(() => {}));
-    const pending = tagCardProps("gm", "miniapp");
-    await vi.advanceTimersByTimeAsync(CAST_COUNT_TIMEOUT_MS - 1);
+    const pending = tagCardContent("gm", "miniapp");
+    await vi.advanceTimersByTimeAsync(SUBGRAPH_DEADLINE_MS - 1);
     let settled = false;
     void pending.then(() => (settled = true));
     await Promise.resolve();
     expect(settled).toBe(false);
+    expect(after).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(await pending).toMatchObject({ chip: null, layout: { lines: ["#GM"] } });
+    expect(await pending).toMatchObject({
+      kind: "card",
+      degraded: true,
+      props: { chip: null, layout: { lines: ["#GM"] } },
+    });
+    // The count read, handed to after() so it reaches the subgraph cache for the next card.
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(after).mock.calls[0][0]).toBeInstanceOf(Promise);
   });
 
-  it("returns an image of each size with the chip", async () => {
+  it("does not wait past the deadline for a tag lookup that never answers: the URL's name, degraded", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.mocked(after).mockClear();
+    vi.mocked(getTag).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ bizarrebeasts: 312 }));
+    const pending = tagCardContent("BizarreBeasts", "link");
+    await vi.advanceTimersByTimeAsync(SUBGRAPH_DEADLINE_MS);
+    // An outage, not "no such tag": a card with the URL's name, and the count that did answer.
+    expect(await pending).toMatchObject({ kind: "card", degraded: true, props: { chip: "300+ casts" } });
+    expect(card(await pending).layout.lines.join("")).toBe("#BizarreBeasts");
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one deadline when neither read answers", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.mocked(after).mockClear();
+    vi.mocked(getTag).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getAllTags).mockReturnValue(new Promise(() => {}));
+    const pending = tagCardContent("gm", "miniapp");
+    await vi.advanceTimersByTimeAsync(SUBGRAPH_DEADLINE_MS);
+    expect(await pending).toMatchObject({ kind: "card", degraded: true, props: { chip: null } });
+    expect(after).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not hand a read that answered in time to after()", async () => {
+    vi.mocked(after).mockClear();
     vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
     vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
-    expect(await pngSize(await tagOg(new Request("https://x"), ctx("gm")))).toMatchObject({ width: 1200, height: 630 });
-    expect(await pngSize(await tagMiniAppOg(new Request("https://x"), ctx("gm")))).toMatchObject({
-      width: 1200,
-      height: 800,
+    await tagCardContent("gm", "link");
+    expect(after).not.toHaveBeenCalled();
+  });
+
+  it("is degraded when only the tag lookup fails, even with the chip", async () => {
+    vi.mocked(getTag).mockRejectedValue(new Error("down"));
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
+    expect(await tagCardContent("GM", "link")).toMatchObject({
+      kind: "card",
+      degraded: true,
+      props: { chip: "300+ casts" },
     });
+  });
+
+  it("caches a full card for a day and a degraded one for a minute, on both sizes", async () => {
+    vi.mocked(getTag).mockResolvedValue(tagInfo("GM"));
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312, tiny: 3 }));
+    const og = await tagOg(new Request("https://x/tag/gm/og?v=2"), ctx("gm"));
+    expect(og.headers.get("cache-control")).toBe(DAY);
+    expect(og.headers.get("content-type")).toBe("image/png");
+    expect(await pngSize(og)).toMatchObject({ width: 1200, height: 630 });
+    const mini = await tagMiniAppOg(new Request("https://x/tag/gm/og/miniapp?v=2"), ctx("gm"));
+    expect(mini.headers.get("cache-control")).toBe(DAY);
+    expect(await pngSize(mini)).toMatchObject({ width: 1200, height: 800 });
+    // Under 10 casts is a full card: the normal header.
+    expect((await tagOg(new Request("https://x"), ctx("tiny"))).headers.get("cache-control")).toBe(DAY);
+
+    vi.mocked(getAllTags).mockRejectedValue(new Error("down"));
+    for (const route of [tagOg, tagMiniAppOg]) {
+      expect((await route(new Request("https://x"), ctx("gm"))).headers.get("cache-control")).toBe(MINUTE);
+    }
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
+    vi.mocked(getTag).mockRejectedValue(new Error("down"));
+    for (const route of [tagOg, tagMiniAppOg]) {
+      expect((await route(new Request("https://x"), ctx("gm"))).headers.get("cache-control")).toBe(MINUTE);
+    }
+  }, 30_000);
+
+  it("draws the site card for a tag ETS does not have, status 200, cached for a minute", async () => {
+    vi.mocked(getTag).mockResolvedValue(null);
+    vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
+    const og = await tagOg(new Request("https://x/tag/notatag/og?v=2"), ctx("notatag"));
+    expect(og.status).toBe(200);
+    expect(og.headers.get("content-type")).toBe("image/png");
+    expect(og.headers.get("cache-control")).toBe(MINUTE);
+    // The same image as /og.
+    expect(await digest(og)).toBe(await digest(await siteOg()));
+
+    const mini = await tagMiniAppOg(new Request("https://x/tag/notatag/og/miniapp?v=2"), ctx("notatag"));
+    expect(mini.status).toBe(200);
+    expect(mini.headers.get("cache-control")).toBe(MINUTE);
+    expect(await pngSize(mini)).toMatchObject({ width: 1200, height: 800 });
   }, 30_000);
 });

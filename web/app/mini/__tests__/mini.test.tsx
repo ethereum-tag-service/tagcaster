@@ -54,7 +54,7 @@ describe("mini app metadata", () => {
     expect(meta.robots).toEqual({ index: false });
     expect(meta.alternates?.canonical).toBe("/tag/farcaster");
     expect(meta.openGraph?.url).toBe("/tag/farcaster");
-    expect(JSON.stringify(meta.openGraph?.images)).toContain("/tag/farcaster/og");
+    expect(JSON.stringify(meta.openGraph?.images)).toContain("/tag/farcaster/og?v=2");
     expect(meta.title).toBe("#Farcaster");
   });
 });
