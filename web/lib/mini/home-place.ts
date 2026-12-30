@@ -8,16 +8,21 @@
  */
 
 export type HomeTab = "following" | "top";
-export type HomePlace = { tab?: HomeTab; shown?: number; scrollY?: number };
+/**
+ * `listOffset`: how far the top of the screen was below the top of the tag list (negative when the list started lower
+ * on the screen). Relative to the list, not the page, because what sat above the list (the intro kept after a first
+ * follow, the height reserved above the list) is gone after Back.
+ */
+export type HomePlace = { tab?: HomeTab; shown?: number; listOffset?: number };
 
 /** The key under history.state; other keys there (Next.js's own) are kept as they are. */
 export const HOME_PLACE_KEY = "tcMiniHome";
-/** Upper bounds for stored numbers: far above any real list or page, so a bad value can't do much. */
+/** Bounds for stored numbers: far beyond any real list or page, so a bad value can't do much. */
 export const MAX_SHOWN = 100_000;
-export const MAX_SCROLL_Y = 10_000_000;
+export const MAX_LIST_OFFSET = 10_000_000;
 
-function bounded(value: unknown, max: number): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max ? Math.round(value) : undefined;
+function bounded(value: unknown, min: number, max: number): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max ? Math.round(value) : undefined;
 }
 
 function currentState(): Record<string, unknown> | null {
@@ -33,10 +38,10 @@ export function readHomePlace(): HomePlace {
     const r = raw as Record<string, unknown>;
     const place: HomePlace = {};
     if (r.tab === "following" || r.tab === "top") place.tab = r.tab;
-    const shown = bounded(r.shown, MAX_SHOWN);
-    if (shown !== undefined && shown > 0) place.shown = shown;
-    const scrollY = bounded(r.scrollY, MAX_SCROLL_Y);
-    if (scrollY !== undefined) place.scrollY = scrollY;
+    const shown = bounded(r.shown, 1, MAX_SHOWN);
+    if (shown !== undefined) place.shown = shown;
+    const listOffset = bounded(r.listOffset, -MAX_LIST_OFFSET, MAX_LIST_OFFSET);
+    if (listOffset !== undefined) place.listOffset = listOffset;
     return place;
   } catch {
     return {};

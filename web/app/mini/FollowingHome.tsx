@@ -273,6 +273,8 @@ export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: 
     if (action === "follow" && !hasFollows) {
       setTab("top");
       setKeepIntro(true);
+      // Kept in this history entry too, so Back to the home opens Top tags with the rows shown here.
+      writeHomePlace({ tab: "top" });
     }
     // The × goes away with its chip at once: focus moves to All rather than to the page.
     if (from === "chip") allRef.current?.focus();

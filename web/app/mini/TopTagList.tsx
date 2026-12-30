@@ -55,9 +55,9 @@ export function TopTagList({ tags }: { tags: ListTag[] }) {
     const place = readHomePlace();
     const restored = Math.min(place.shown ?? 0, tags.length);
     if (restored <= FIRST_ROWS) return;
-    const y = place.scrollY;
+    const offset = place.listOffset;
     const list = listRef.current;
-    if (y === undefined || !list || typeof ResizeObserver === "undefined") return;
+    if (offset === undefined || !list || typeof ResizeObserver === "undefined") return;
     let done = false;
     const stop = () => {
       if (done) return;
@@ -69,7 +69,8 @@ export function TopTagList({ tags }: { tags: ListTag[] }) {
     // Fires when the list's size changes: its rows render, or it goes from hidden to shown.
     const observer = new ResizeObserver(() => {
       if (list.getClientRects().length === 0 || list.children.length < restored) return;
-      window.scrollTo(0, y);
+      // The list's top where it is now, plus the kept offset: the same rows at the top of the screen as before.
+      window.scrollTo(0, Math.max(0, window.scrollY + list.getBoundingClientRect().top + offset));
       stop();
     });
     observer.observe(list);
@@ -82,8 +83,10 @@ export function TopTagList({ tags }: { tags: ListTag[] }) {
   useEffect(() => {
     const save = () => {
       if (shownRef.current <= FIRST_ROWS) return;
-      const onScreen = (listRef.current?.getClientRects().length ?? 0) > 0;
-      writeHomePlace({ scrollY: onScreen ? Math.round(window.scrollY) : undefined });
+      const list = listRef.current;
+      const onScreen = !!list && list.getClientRects().length > 0;
+      // Relative to the list: what sat above it (the intro kept after a first follow, reserved height) is gone after Back.
+      writeHomePlace({ listOffset: onScreen ? Math.round(-list.getBoundingClientRect().top) : undefined });
     };
     const onClick = (event: MouseEvent) => {
       if (event.target instanceof Element && event.target.closest("a[href]")) save();

@@ -170,25 +170,48 @@ describe("TopTagList: the place kept for Back (tagcaster-88r.47)", () => {
     );
     vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
     const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-    return { resize: () => observers.slice().forEach((cb) => cb()), scrollTo, observers };
+    // The list's top on screen, and the page's scroll.
+    const at = { listTop: 0, scrollY: 0 };
+    vi.spyOn(HTMLOListElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ top: at.listTop }) as DOMRect);
+    Object.defineProperty(window, "scrollY", { configurable: true, get: () => at.scrollY });
+    return { resize: () => observers.slice().forEach((cb) => cb()), scrollTo, observers, at };
   }
+  afterEach(() => {
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
+    vi.unstubAllGlobals();
+  });
 
-  it("the kept scroll is applied once the kept rows are on screen, then never again", () => {
+  it("the kept scroll is applied once the kept rows are on screen, relative to the list, then never again", () => {
     const layout = stubLayout();
-    keep({ shown: 70, scrollY: 4321 });
+    // Before leaving, the top of the screen was 4000 px into the list. Now the list starts 300 px down the page.
+    keep({ shown: 70, listOffset: 4000 });
+    layout.at.listTop = 300;
     render(<TopTagList tags={tagsOf(120)} />);
     layout.resize();
-    expect(layout.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 4321);
+    expect(layout.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 4300);
     layout.resize();
     expect(layout.scrollTo).toHaveBeenCalledTimes(1);
     expect(layout.observers).toHaveLength(0);
-    vi.unstubAllGlobals();
+  });
+
+  it("a negative offset (the list started below the top of the screen) is restored too, never above the page", () => {
+    const layout = stubLayout();
+    keep({ shown: 70, listOffset: -200 });
+    layout.at.listTop = 300;
+    render(<TopTagList tags={tagsOf(120)} />);
+    layout.resize();
+    expect(layout.scrollTo).toHaveBeenCalledExactlyOnceWith(0, 100);
+    cleanup();
+    keep({ shown: 70, listOffset: -500 });
+    render(<TopTagList tags={tagsOf(120)} />);
+    layout.resize();
+    expect(layout.scrollTo).toHaveBeenLastCalledWith(0, 0);
   });
 
   it("the person acts first (a tap, a key, a wheel): the kept scroll is dropped", () => {
     for (const event of [new Event("pointerdown"), new KeyboardEvent("keydown"), new Event("wheel"), new Event("touchstart")]) {
       const layout = stubLayout();
-      keep({ shown: 70, scrollY: 4321 });
+      keep({ shown: 70, listOffset: 4321 });
       render(<TopTagList tags={tagsOf(120)} />);
       window.dispatchEvent(event);
       layout.resize();
@@ -201,30 +224,27 @@ describe("TopTagList: the place kept for Back (tagcaster-88r.47)", () => {
 
   it("no scroll is kept or applied without 'Show more tags'", () => {
     const layout = stubLayout();
-    keep({ scrollY: 4321 });
+    keep({ listOffset: 4321 });
     render(<TopTagList tags={tagsOf(120)} />);
     layout.resize();
     expect(layout.scrollTo).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: "#Tag3" }));
-    expect(readHomePlace()).toEqual({ scrollY: 4321 });
-    vi.unstubAllGlobals();
+    expect(readHomePlace()).toEqual({ listOffset: 4321 });
   });
 
-  it("leaving by a link or pagehide keeps the scroll once rows were added", () => {
-    stubLayout();
+  it("leaving by a link or pagehide keeps the screen's place in the list once rows were added", () => {
+    const layout = stubLayout();
     window.history.replaceState(null, "", "/mini");
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 2500 });
     render(<TopTagList tags={tagsOf(120)} />);
     fireEvent.click(showMore()!);
+    layout.at.listTop = -2200;
     const link = screen.getByRole("link", { name: "#Tag30" });
     link.addEventListener("click", (e) => e.preventDefault());
     fireEvent.click(link);
-    expect(readHomePlace()).toEqual({ shown: 70, scrollY: 2500 });
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 2600 });
+    expect(readHomePlace()).toEqual({ shown: 70, listOffset: 2200 });
+    layout.at.listTop = 150;
     window.dispatchEvent(new Event("pagehide"));
-    expect(readHomePlace().scrollY).toBe(2600);
-    Object.defineProperty(window, "scrollY", { configurable: true, value: 0 });
-    vi.unstubAllGlobals();
+    expect(readHomePlace().listOffset).toBe(-150);
   });
 
   it("blocked history: 20 rows, and 'Show more tags' still works", () => {
@@ -339,6 +359,48 @@ describe("in the home: Follow on revealed rows, and the rows survive tab switche
     expect(after).toEqual(shown);
     expect(within(panel).getByRole("button", { name: "Unfollow #Tag45" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: SHOW_MORE_TAGS })).toBeTruthy();
+  });
+
+  it("Back after a first follow (tagcaster-88r.47): Top tags, with the rows shown before", async () => {
+    window.history.replaceState(null, "", "/mini");
+    const { client, writes } = fakeClient([]);
+    render(<FollowingHome topTags={<TopTagList tags={tagsOf(120)} />} client={client} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow #Tag1" })).toBeTruthy());
+    fireEvent.click(showMore()!);
+    fireEvent.click(screen.getByRole("button", { name: "Follow #Tag45" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await act(async () => writes[0].respond(201, { follow: { tag: "tag45", display: "Tag45" }, added: true, firstFollow: true }));
+    expect(readHomePlace()).toMatchObject({ tab: "top", shown: 70 });
+
+    // Back: the page loads again on the same history entry, now with the follow.
+    cleanup();
+    render(<FollowingHome topTags={<TopTagList tags={tagsOf(120)} />} client={fakeClient([{ tag: "tag45", display: "Tag45" }]).client} />);
+    await waitFor(() => expect(screen.getByRole("tablist")).toBeTruthy());
+    expect(screen.getByRole("tab", { name: "Top tags" }).getAttribute("aria-selected")).toBe("true");
+    const panel = document.getElementById("home-panel-top")!;
+    expect(panel.hidden).toBe(false);
+    expect(within(panel).getAllByRole("listitem")).toHaveLength(70);
+    expect(within(panel).getByRole("button", { name: "Unfollow #Tag45" })).toBeTruthy();
+  });
+
+  it("a failed first follow: no follows, the list as before, and Back still shows it with its rows", async () => {
+    window.history.replaceState(null, "", "/mini");
+    const { client, writes } = fakeClient([]);
+    render(<FollowingHome topTags={<TopTagList tags={tagsOf(120)} />} client={client} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow #Tag1" })).toBeTruthy());
+    fireEvent.click(showMore()!);
+    fireEvent.click(screen.getByRole("button", { name: "Follow #Tag45" }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await act(async () => writes[0].respond(503, { error: { code: "unavailable", message: "Try again soon." } }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow #Tag45" })).toBeTruthy());
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(rows()).toHaveLength(70);
+
+    cleanup();
+    render(<FollowingHome topTags={<TopTagList tags={tagsOf(120)} />} client={fakeClient([]).client} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow #Tag1" })).toBeTruthy());
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(rows()).toHaveLength(70);
   });
 
   it("with follows: rows revealed on the Top tags tab show the followed state", async () => {
