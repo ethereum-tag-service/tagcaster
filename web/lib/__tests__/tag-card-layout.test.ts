@@ -5,6 +5,7 @@ import { displayAdvance, ogFonts, tagCardBox, type TagCardKind } from "@/lib/og-
 import {
   TAGLINES,
   castCountLabel,
+  hasStrongRtl,
   layoutTag,
   readAdvances,
   roundedCastCount,
@@ -135,6 +136,47 @@ describe("fonts", () => {
     expect(advance("\uFDFD")).toBeGreaterThanOrEqual(4);
     // A Devanagari conjunct of a hundred letters is one cluster.
     expect(advance("क" + "्क".repeat(99))).toBeGreaterThan(100);
+  });
+});
+
+describe("hasStrongRtl", () => {
+  it("finds a strong right-to-left character in any script, in or outside the BMP", () => {
+    for (const name of [
+      "שלום", // Hebrew
+      "مرحبا", // Arabic
+      "ܫܠܡܐ", // Syriac
+      "ދިވެހި", // Thaana
+      "ߒߞߏ", // N'Ko
+      "gm_שלום", // Latin with Hebrew
+      "Shalom\uFB2A", // Hebrew presentation form
+      "\uFEFB", // Arabic presentation form (lam-alef)
+      "\uFDFD", // Arabic ligature (bismillah), a symbol
+      "\u{10900}", // Phoenician
+      "\u{10D00}", // Hanifi Rohingya
+      "\u{1E900}\u{1E923}", // Adlam
+      "\u{1EE00}", // Arabic mathematical alef
+      "gm\u200F", // RLM
+      "gm\u061C", // ALM
+    ]) {
+      expect(hasStrongRtl(name), name).toBe(true);
+    }
+  });
+
+  it("ignores names without one: Latin, Vietnamese, Japanese, emoji, Arabic digits and marks alone", () => {
+    for (const name of [
+      "BizarreBeasts",
+      "CàPhêSữaĐá",
+      "Wrocław_Poznań",
+      "餃子の気分",
+      "🎉party",
+      "1\uFE0F\u20E3go",
+      "gm\u0663\u06F5", // Arabic-Indic and Persian digits
+      "a\u05B0", // a Hebrew point on a Latin letter
+      "gm\u0600", // Arabic number sign (format)
+      "",
+    ]) {
+      expect(hasStrongRtl(name), name).toBe(false);
+    }
   });
 });
 

@@ -16,7 +16,7 @@ Each Space Grotesk file is registered under its own family name (`Space Grotesk`
 
 Known limits of `next/og` (16.4) with tags in other scripts, checked 2026-12-30:
 
-- Arabic: drawing fails (the fetched Arabic font has a GSUB lookup next/og cannot read, `lookupType: 5 - substFormat: 3`). `tagCardImage` then draws the site card, cached for a minute.
-- Hebrew and other right-to-left scripts: drawn left to right in stored order (no bidi), so the letters read reversed.
+- Right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, N'Ko and others): no bidi, so a name is drawn left to right in stored order and its letters read reversed; Arabic fails to draw at all (the fetched Arabic font has a GSUB lookup next/og cannot read, `lookupType: 5 - substFormat: 3`). So a tag whose name has any strong right-to-left character gets the site card instead, at the route's size (`hasStrongRtl` in `lib/tag-card-layout.ts`, checked before drawing; owner decision 2026-12-30). It is cached for a day when the tag lookup answered, for a minute when the name came from the URL during an outage.
+- Any other card that fails to draw is replaced by the site card, cached for a minute.
 - Keycaps (1️⃣): the emoji image is fetched, but drawn only when the keycap starts the text. After other characters (always on the tag's first line, which starts with `#`) it is drawn as the digit and two missing-glyph boxes. Measured as that wider form.
 - Characters with no glyph anywhere draw as a box; the tag area is clipped, so nothing wider than measured paints over the tagline.

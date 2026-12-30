@@ -141,11 +141,55 @@ describe("tag card content", () => {
     expect(await tagCardContent("gm", "link")).toMatchObject({ kind: "card", degraded: false, props: { chip: null } });
   });
 
-  it("is missing when ETS has no such tag, whatever the count", async () => {
+  it("is the site card, briefly, when ETS has no such tag, whatever the count", async () => {
     vi.mocked(getTag).mockResolvedValue(null);
     vi.mocked(getAllTags).mockResolvedValue(allTags({ gm: 312 }));
-    expect(await tagCardContent("notatag", "link")).toEqual({ kind: "missing" });
-    expect(await tagCardContent("notatag", "miniapp")).toEqual({ kind: "missing" });
+    const missing = { kind: "site", reason: "missing", brief: true };
+    expect(await tagCardContent("notatag", "link")).toEqual(missing);
+    expect(await tagCardContent("notatag", "miniapp")).toEqual(missing);
+    // Missing wins over right-to-left: the tag may be minted soon.
+    expect(await tagCardContent(encodeURIComponent("שלום"), "link")).toEqual(missing);
+  });
+
+  it("is the site card for a right-to-left name, final when the tag lookup answered", async () => {
+    vi.mocked(getAllTags).mockResolvedValue(allTags({}));
+    const names = {
+      hebrew: "שלום",
+      arabic: "مرحبا_بالعالم",
+      mixed: "gm_שלום",
+      adlam: "\u{1E900}\u{1E923}\u{1E924}",
+    };
+    for (const name of Object.values(names)) {
+      vi.mocked(getTag).mockResolvedValue(tagInfo(name));
+      for (const kind of ["link", "miniapp"] as const) {
+        expect(await tagCardContent(encodeURIComponent(name), kind)).toEqual({
+          kind: "site",
+          reason: "right-to-left",
+          brief: false,
+        });
+      }
+    }
+  });
+
+  it("is the site card for a right-to-left name from the URL during an outage, briefly", async () => {
+    vi.mocked(getTag).mockRejectedValue(new Error("down"));
+    vi.mocked(getAllTags).mockResolvedValue(allTags({}));
+    expect(await tagCardContent(encodeURIComponent("שלום"), "miniapp")).toEqual({
+      kind: "site",
+      reason: "right-to-left",
+      brief: true,
+    });
+  });
+
+  it("draws the tag card for names with no right-to-left letters", async () => {
+    vi.mocked(getAllTags).mockResolvedValue(allTags({}));
+    // Arabic-Indic digits are not strong right-to-left characters.
+    for (const name of ["BizarreBeasts", "CàPhêSữaĐá", "餃子の気分", "🎉party", "gm\u0663"]) {
+      vi.mocked(getTag).mockResolvedValue(tagInfo(name));
+      const content = await tagCardContent(encodeURIComponent(name), "link");
+      expect(content).toMatchObject({ kind: "card", degraded: false });
+      expect(card(content).layout.lines.join("")).toBe(`#${name}`);
+    }
   });
 
   it("shows no chip when the count errors, and is degraded", async () => {
@@ -262,6 +306,36 @@ describe("tag card content", () => {
     expect(mini.headers.get("cache-control")).toBe(MINUTE);
     expect(await pngSize(mini)).toMatchObject({ width: 1200, height: 800 });
   }, 30_000);
+
+  it("draws the site card for a right-to-left name without trying the tag card, cached by the lookup", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.mocked(getAllTags).mockResolvedValue(allTags({}));
+    vi.mocked(TagCard).mockClear();
+    vi.mocked(getTag).mockResolvedValue(null);
+    const siteMini = await digest(await tagMiniAppOg(new Request("https://x"), ctx("notatag")));
+    const siteLink = await digest(await siteOg());
+
+    for (const name of ["שלום", "مرحبا", "gm_שלום", "\u{1E900}\u{1E923}"]) {
+      const segment = encodeURIComponent(name);
+      vi.mocked(getTag).mockResolvedValue(tagInfo(name));
+      const og = await tagOg(new Request(`https://x/tag/${segment}/og?v=2`), ctx(segment));
+      expect(og.status).toBe(200);
+      expect(og.headers.get("content-type")).toBe("image/png");
+      expect(og.headers.get("cache-control")).toBe(DAY);
+      expect(await digest(og)).toBe(siteLink);
+      const mini = await tagMiniAppOg(new Request(`https://x/tag/${segment}/og/miniapp?v=2`), ctx(segment));
+      expect(mini.headers.get("cache-control")).toBe(DAY);
+      expect(await digest(mini)).toBe(siteMini);
+
+      vi.mocked(getTag).mockRejectedValue(new Error("down"));
+      for (const route of [tagOg, tagMiniAppOg]) {
+        expect((await route(new Request("https://x"), ctx(segment))).headers.get("cache-control")).toBe(MINUTE);
+      }
+    }
+    // Decided before drawing: the tag card is never tried, and nothing fails.
+    expect(TagCard).not.toHaveBeenCalled();
+    expect(logged).not.toHaveBeenCalledWith(expect.stringContaining("tag card render"));
+  }, 60_000);
 });
 
 describe("tag card images when drawing fails", () => {

@@ -118,6 +118,39 @@ export function readAdvances(font: Uint8Array): Map<number, number> {
   return widths;
 }
 
+// ---------------------------------------------------------------------------
+// Right-to-left names
+// ---------------------------------------------------------------------------
+
+/**
+ * The Unicode ranges whose characters default to right-to-left (bidi class R or AL): Hebrew, Arabic, Syriac,
+ * Thaana, N'Ko, Samaritan, Mandaic and the Arabic supplements and extensions (U+0590 to U+08FF); the Hebrew and
+ * Arabic presentation forms (U+FB1D to U+FDFF, U+FE70 to U+FEFE); the right-to-left blocks outside the BMP
+ * (U+10800 to U+10FFF: Phoenician, Kharoshthi, Avestan, Old Turkic, Hanifi Rohingya, Yezidi and others; U+1E800
+ * to U+1EFFF: Mende Kikakui, Adlam, the Arabic mathematical letters).
+ */
+const RTL_RANGE_RE = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFE\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
+/**
+ * Characters in those ranges that are not strong: marks (nonspacing), digits (Arabic-Indic numbers) and format
+ * characters (the Arabic number signs).
+ */
+const NOT_STRONG_RE = /[\p{M}\p{N}\p{Cf}]/u;
+/** Format characters that are strong right-to-left: ALM (U+061C) and RLM (U+200F). */
+const RTL_MARKS = new Set(["\u061C", "\u200F"]);
+
+/**
+ * Whether the name has a strong right-to-left character. next/og has no bidi support: it draws such a name left
+ * to right in stored order, so its letters read reversed (and Arabic fails to draw at all). Such a tag's image
+ * is the site card (`tagCardContent`).
+ */
+export function hasStrongRtl(name: string): boolean {
+  for (const char of name) {
+    if (RTL_MARKS.has(char)) return true;
+    if (RTL_RANGE_RE.test(char) && !NOT_STRONG_RE.test(char)) return true;
+  }
+  return false;
+}
+
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 /** A cluster drawn as one emoji image: a pictograph or a flag (regional indicators). */
 const EMOJI_RE = /[\p{Extended_Pictographic}\p{Regional_Indicator}]/u;

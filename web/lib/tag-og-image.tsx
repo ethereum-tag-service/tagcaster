@@ -14,7 +14,7 @@ import {
   type TagCardKind,
 } from "@/lib/og-card";
 import { getAllTags, getTag, normalizeMachineName, type TagInfo } from "@/lib/subgraph";
-import { castCountLabel, layoutTag, LINK_PREVIEW_LINE, taglineFor } from "@/lib/tag-card-layout";
+import { castCountLabel, hasStrongRtl, layoutTag, LINK_PREVIEW_LINE, taglineFor } from "@/lib/tag-card-layout";
 import { decodeSegment } from "@/lib/view/params";
 
 /**
@@ -89,15 +89,22 @@ export type TagCardProps = ComponentProps<typeof TagCard>;
  * What a tag's image shows.
  * - `card`: the tag card. `degraded` when the subgraph failed (the tag lookup or the count errored or missed the
  *   deadline): it may lack the display version or the chip, and is cached briefly.
- * - `missing`: ETS has no such tag. The image is the site card, cached briefly (the tag may be minted soon), so
- *   no branded card carries arbitrary URL text.
+ * - `site`: the site card, for one of two reasons.
+ *   - `missing`: ETS has no such tag. Cached briefly (`brief`; the tag may be minted soon), and no branded card
+ *     carries arbitrary URL text.
+ *   - `right-to-left`: the name to be drawn has a strong right-to-left character (`hasStrongRtl`), which next/og
+ *     cannot draw in order (owner decision, 2026-12-30). Cached for a day when the tag lookup answered (the result
+ *     is final for that tag), briefly when it failed and the name came from the URL.
  */
-export type TagCardContent = { kind: "card"; props: TagCardProps; degraded: boolean } | { kind: "missing" };
+export type TagCardContent =
+  | { kind: "card"; props: TagCardProps; degraded: boolean }
+  | { kind: "site"; reason: "missing" | "right-to-left"; brief: boolean };
 
 /**
  * The tag as ETS shows it, laid out to fit; its cast count (chip from 10 casts); and a line: on the Farcaster
  * embed one of the taglines (`taglineFor`), on the link preview LINK_PREVIEW_LINE. When the subgraph fails, the
- * URL's name and no chip. Null for a name ETS would not accept.
+ * URL's name and no chip. The site card for a tag ETS does not have, or a right-to-left name. Null for a name ETS
+ * would not accept.
  */
 export async function tagCardContent(rawSegment: string, kind: TagCardKind): Promise<TagCardContent | null> {
   const raw = decodeSegment(rawSegment);
@@ -108,8 +115,9 @@ export async function tagCardContent(rawSegment: string, kind: TagCardKind): Pro
     return null;
   }
   const [{ tag, count }, advance] = await Promise.all([readTag(machineName), displayAdvance()]);
-  if (tag === null) return { kind: "missing" };
+  if (tag === null) return { kind: "site", reason: "missing", brief: true };
   const display = (tag === FAILED ? raw.trim() : tag.displayVersion).replace(/^#/, "");
+  if (hasStrongRtl(display)) return { kind: "site", reason: "right-to-left", brief: tag === FAILED };
   const chip = castCountLabel(count === FAILED ? null : count);
   const layout = layoutTag(display, tagCardBox(kind, chip !== null), advance);
   const line = kind === "miniapp" ? taglineFor(machineName, chip !== null) : LINK_PREVIEW_LINE;
@@ -118,20 +126,22 @@ export async function tagCardContent(rawSegment: string, kind: TagCardKind): Pro
 
 /**
  * A tag's image (`tagCardContent`): the Farcaster embed (`miniapp`, 1200x800, 3:2) or the link preview (`link`,
- * 1200x630). The image never fails on a subgraph outage. A card drawn during one, and the site card for a tag ETS
- * does not have, are cached for a minute (OG_CACHE_CONTROL_DEGRADED); any other for a day. 404 for a name ETS
- * would not accept. The URL's query (the `?v=` cache version) is ignored. Used by `/tag/[name]/og` and
+ * 1200x630). The image never fails on a subgraph outage. A card drawn during one, the site card for a tag ETS
+ * does not have or for a right-to-left name from the URL, and the site card drawn because the tag card failed to
+ * draw, are cached for a minute (OG_CACHE_CONTROL_DEGRADED); any other for a day. 404 for a name ETS would not
+ * accept. The URL's query (the `?v=` cache version) is ignored. Used by `/tag/[name]/og` and
  * `/tag/[name]/og/miniapp`.
  */
 export async function tagCardImage(rawSegment: string, kind: TagCardKind): Promise<Response> {
   const [content, fonts] = await Promise.all([tagCardContent(rawSegment, kind), ogFonts()]);
   if (!content) return new Response("Not found", { status: 404 });
   // Drawn before the response starts, so a failure can still be answered: next/og draws as the body streams, and
-  // an error there (e.g. a fallback font with an OpenType table it cannot read, as for Arabic) would cut the
-  // response off. On a failure the site card is drawn instead, cached briefly.
+  // an error there (e.g. a fallback font with an OpenType table it cannot read, as Arabic's was before
+  // right-to-left names got the site card) would cut the response off. On a failure the site card is drawn
+  // instead, cached briefly.
   const render = (element: ReactElement) =>
     new ImageResponse(element, { ...(kind === "miniapp" ? OG_MINIAPP_SIZE : OG_SIZE), fonts }).arrayBuffer();
-  let fresh = content.kind === "card" && !content.degraded;
+  let fresh = content.kind === "card" ? !content.degraded : !content.brief;
   let png: ArrayBuffer;
   try {
     png = await render(content.kind === "card" ? <TagCard {...content.props} /> : <SiteCard />);
