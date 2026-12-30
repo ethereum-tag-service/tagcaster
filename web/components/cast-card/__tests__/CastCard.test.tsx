@@ -161,6 +161,19 @@ describe("CastCard found", () => {
   });
 });
 
+describe("CastCard with now and linksAlign (the mini app's Following timeline)", () => {
+  it("shows the short age, the full UTC time in the title", () => {
+    const html = render(props({ now: Date.parse("2026-11-28T05:05:00Z") }));
+    expect(html).toContain('<time dateTime="2026-11-28T04:53:00.000Z" title="28 Nov 2026, 04:53 UTC">12m</time>');
+  });
+
+  it("puts the links on their own row only when asked", () => {
+    const start = /class="[^"]*linksStart[^"]*"/;
+    expect(render(props({ linksAlign: "start" }))).toMatch(start);
+    expect(render(props())).not.toMatch(start);
+  });
+});
+
 describe("CastCard invalid times", () => {
   it.each([Number.NaN, Number.POSITIVE_INFINITY, 1e20])("renders without a time for recordTime %s", (recordTime) => {
     const unavailable = render(props({ recordTime, cast: { state: "unavailable", reason: "not_found" } }));

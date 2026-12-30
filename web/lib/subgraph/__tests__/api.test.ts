@@ -29,6 +29,7 @@ import {
   getTag,
   getTagFeed,
   getTaggerFeed,
+  getTagsFeed,
   getTopTags,
   getTotals,
   PAGE_SIZE,
@@ -275,6 +276,55 @@ describe("getTagFeed / getTaggerFeed", () => {
       expect(calls).toHaveLength(0);
     },
   );
+});
+
+describe("getTagsFeed", () => {
+  const hundred = Array.from({ length: 100 }, (_, i) => `Tag${String(i).padStart(3, "0")}`);
+
+  it("filters with tags_.machineName_in: normalized, deduped and sorted, so order does not change the query", async () => {
+    mockFetch(json({ data: { taggingRecords: [] } }));
+    await getTagsFeed(["#Nft", "base", "BASE", "Âmnhạc"]);
+    expect(body().variables.where).toEqual({ channel: CHANNEL, tags_: { machineName_in: ["base", "nft", "Âmnhạc"] } });
+    expect(lastWrap().options.tags).toEqual(["subgraph", "subgraph:tags"]);
+    const first = lastWrap().keyParts;
+    await getTagsFeed(["Âmnhạc", "nft", "base"]);
+    expect(lastWrap().keyParts).toEqual(first);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("takes 100 tags; the cursor page wraps the filter in and/or, independent of the tag set", async () => {
+    const cursor = encodeCursor({ timestamp: "1999999990", id: "1010" });
+    mockFetch(json({ data: { taggingRecords: [] } }), json({ data: { taggingRecords: [] } }));
+    await getTagsFeed(hundred, { cursor });
+    const names = hundred.map((t) => t.toLowerCase());
+    expect(body(0).variables.where).toEqual({
+      and: [
+        { channel: CHANNEL, tags_: { machineName_in: names } },
+        { or: [{ timestamp_lt: "1999999990" }, { timestamp: "1999999990", id_lt: "1010" }] },
+      ],
+    });
+    // After an unfollow the same cursor continues with the smaller set.
+    await getTagsFeed(hundred.slice(1), { cursor });
+    expect((body(1).variables.where as { and: unknown[] }).and[1]).toEqual({
+      or: [{ timestamp_lt: "1999999990" }, { timestamp: "1999999990", id_lt: "1010" }],
+    });
+  });
+
+  it("refuses no tags, more than 100, or an invalid name before fetching", async () => {
+    mockFetch();
+    await expect(getTagsFeed([])).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(getTagsFeed([...hundred, "one-more"])).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(getTagsFeed(["base", " # "])).rejects.toMatchObject({ code: "invalid_input" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns each record once with a cursor at the 20th, like any feed", async () => {
+    const rows = Array.from({ length: PAGE_SIZE + 1 }, (_, i) => record(i));
+    mockFetch(json({ data: { taggingRecords: rows } }));
+    const page = await getTagsFeed(["farcaster", "base"]);
+    expect(page.records).toHaveLength(PAGE_SIZE);
+    expect(decodeCursor(page.nextCursor ?? "")).toEqual({ timestamp: rows[PAGE_SIZE - 1].timestamp, id: rows[PAGE_SIZE - 1].id });
+  });
 });
 
 describe("getTag", () => {

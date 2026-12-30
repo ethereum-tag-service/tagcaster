@@ -268,6 +268,22 @@
   margin-left: auto;
 }
 
+/* The mini app: the links on their own row at the left, each a 44 px tap target. */
+.linksStart {
+  flex-basis: 100%;
+  margin-left: 0;
+  gap: 0 20px;
+}
+
+.linksStart a {
+  display: inline-flex;
+  align-items: center;
+  /* A flex item drops the leading space of " ↗"; the gap puts it back. */
+  gap: 4px;
+  min-height: 44px;
+  font-size: 15px;
+}
+
 .bone {
   display: block;
   border-radius: 6px;

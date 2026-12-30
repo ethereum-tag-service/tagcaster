@@ -96,6 +96,12 @@ describe("feed variables", () => {
       tagger: "0x40d016577a4310b2f018c5e39b13ac9d2893eec0",
     });
   });
+  it("filters by many tags with tags_.machineName_in, ASCII case folded", () => {
+    expect(feedWhere(CHANNEL, { kind: "tags", machineNames: ["Base", "Âmnhạc"] }, null)).toEqual({
+      channel: CHANNEL,
+      tags_: { machineName_in: ["base", "Âmnhạc"] },
+    });
+  });
   it("wraps a cursor page in and/or with the timestamp + id tie-break", () => {
     const where = feedWhere(CHANNEL, { kind: "tag", machineName: "base" }, { timestamp: "100", id: "77" });
     expect(where).toEqual({

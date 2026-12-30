@@ -1,0 +1,562 @@
+"use client";
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { CastCard } from "@/components/cast-card";
+import { FeedSkeleton, hiddenDeletedCopy, SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
+import feedStyles from "@/components/feed/Feed.module.css";
+import { miniApiClient, type MiniApiClient } from "@/lib/mini/api-client";
+import {
+  appendCards,
+  loadFollowing,
+  matchedNames,
+  withoutUnfollowed,
+  type FollowedTag,
+  type FollowingCard,
+  type FollowingResponse,
+} from "@/lib/mini/following";
+import { sendToggle, type FollowAction } from "@/lib/mini/follows";
+import { miniTagHref } from "@/lib/view/link-scheme";
+import styles from "./following.module.css";
+import mini from "./mini.module.css";
+import { ChipRow } from "./ChipRow";
+import { HomeFollowsContext, type HomeFollows } from "./TopTagFollow";
+
+export const NO_FOLLOWS_TITLE = "Follow a tag";
+export const NO_FOLLOWS_COPY = "Casts with the tags you follow will show here. Start with one of the top tags.";
+export const OUTSIDE_COPY = "Open Tagcaster in Farcaster to follow tags.";
+export const NO_CASTS_TITLE = "No casts yet";
+export const NO_CASTS_COPY = "New casts with the tags you follow will show here.";
+export const SEE_TOP_TAGS = "See top tags";
+export const LOAD_FAILED_TITLE = "Casts didn't load";
+export const TRY_AGAIN = "Try again";
+
+/** "Couldn't unfollow #NFT. Try again soon." */
+export function unfollowFailedCopy(display: string): string {
+  return `Couldn't unfollow #${display}. Try again soon.`;
+}
+
+/** "Open the #Base page →": the chosen tag's slim tag page. */
+export function openTagPageCopy(display: string): string {
+  return `Open the #${display} page`;
+}
+
+type Feed = { cards: FollowingCard[]; nextCursor: string | null; hiddenDeleted: number };
+
+/** An element's top on screen, or null while it is not rendered (in a hidden panel): nothing to keep in place then. */
+function positionOf(el: HTMLElement | null): number | null {
+  return el && el.getClientRects().length > 0 ? el.getBoundingClientRect().top : null;
+}
+
+/** A follow or unfollow sent and not answered yet. `display`: the tag as shown (for a chip while a follow is out). */
+type Pending = { action: FollowAction; display: string };
+
+type Home =
+  /** The SDK or the follow list has not answered yet. */
+  | { kind: "checking" }
+  /** Top tags only: outside Farcaster, or the follow list could not be read (`message`). */
+  | { kind: "top"; message: string | null }
+  /** Inside Farcaster with the follow list read. With no follows the top tags show, with the follow prompt. */
+  | { kind: "signed_in" };
+
+type Timeline =
+  | { kind: "loading" }
+  | { kind: "error"; message: string }
+  | { kind: "ready"; feed: Feed; more: "idle" | "loading" | { error: string } };
+
+/**
+ * The slim home. Inside Farcaster with at least one follow it opens on the Following tab: one timeline across the
+ * followed tags, newest first, each cast labelled "You follow #Base". A row of the followed tags (one line, scrolls
+ * sideways) filters the timeline to one tag (state on this page, not a URL) and links to that tag's page; the chosen
+ * chip's × unfollows it (at once, put back with a message if that fails). The Top tags tab shows the top tags. With no
+ * follows ("Follow a tag"), outside Farcaster, or when the follow list can't be read, it shows the top tags
+ * (`topTags`, server-rendered) without tabs.
+ *
+ * Signed in, every Top tags row has a Follow / Unfollow button (TopTagFollow), on the no-follows home and on the Top
+ * tags tab. Rows and chips share this component's one follow state (HomeFollowsContext): a follow from a row adds the
+ * chip and reloads the timeline; an unfollow from either place updates both. A first follow from the no-follows home
+ * brings the tabs with Top tags chosen, and the list is kept in place.
+ *
+ * The timeline loads from GET /api/following, which reads the person's follows on the server; this page is the same
+ * for everyone and holds nothing personal until that call answers.
+ */
+export function FollowingHome({ topTags, client = miniApiClient() }: { topTags: ReactNode; client?: MiniApiClient }) {
+  const [home, setHome] = useState<Home>({ kind: "checking" });
+  // The follow list as last confirmed: the server's answers, corrected by the follows and unfollows made here.
+  const [follows, setFollows] = useState<FollowedTag[]>([]);
+  // Follows and unfollows sent and not yet answered, by tag. One per tag: taps on a pending tag are ignored.
+  const [pending, setPending] = useState<ReadonlyMap<string, Pending>>(new Map());
+  const pendingRef = useRef<ReadonlyMap<string, Pending>>(pending);
+  // The chip row's last failure (with its tag), and each Top tags row's.
+  const [rowMessage, setRowMessage] = useState<{ tag: string; text: string } | null>(null);
+  const [tagMessages, setTagMessages] = useState<ReadonlyMap<string, string>>(new Map());
+  const [filter, setFilter] = useState<string | null>(null);
+  const [tab, setTab] = useState<"following" | "top">("following");
+  // After a first follow from the no-follows home, its title and intro stay under the tabs until the person leaves
+  // the Top tags tab, so the list only moves down (by the tabs) and the scroll can make up for it.
+  const [keepIntro, setKeepIntro] = useState(false);
+  // Height kept above the Top tags list when the list moved up by more than the page could scroll (near the top of
+  // the page). Taken back when the list next moves down; cleared when the person changes tabs.
+  const [reserve, setReserve] = useState(0);
+  const [timeline, setTimeline] = useState<Timeline>({ kind: "loading" });
+  const timelineRef = useRef<Timeline>(timeline);
+  useEffect(() => {
+    timelineRef.current = timeline;
+  }, [timeline]);
+  // The clock for the cards' short ages ("12m"), read when a page arrives, not on every render.
+  const [now, setNow] = useState(() => Date.now());
+  // Each newest-page load gets a number; an answer for an older number (a filter changed since) is dropped.
+  const load = useRef(0);
+  // The follow list as of the last change, for an unfollow's answer.
+  const followsRef = useRef<FollowedTag[]>([]);
+  useEffect(() => {
+    followsRef.current = follows;
+  }, [follows]);
+  // The filter now, for answers that arrive after it changed (an unfollow's).
+  const filterRef = useRef<string | null>(null);
+  // What this page last confirmed for each tag it followed or unfollowed. Any GET answer may have been read before
+  // that change (the server reads the list per request), so every answer is corrected by it: a tag unfollowed here
+  // is taken out of the list and the cards; a tag followed here is kept in the list. A tag is in at most one of the
+  // two sets, the one of its latest confirmed change (follow, unfollow, follow again: followed).
+  const unfollowed = useRef<Set<string>>(new Set());
+  const followedHere = useRef<Map<string, FollowedTag>>(new Map());
+  // Where the Top tags list sat before a change that adds or removes the tabs above it (see the layout effect).
+  const listRef = useRef<HTMLDivElement>(null);
+  const listTop = useRef<number | null>(null);
+  // Focus targets for when the focused control goes away: the All chip (after a chip's ×), the no-follows title
+  // (after the last unfollow from the Following tab).
+  const allRef = useRef<HTMLButtonElement>(null);
+  const followingRef = useRef<HTMLElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const focusTitle = useRef(false);
+
+  const listPosition = () => positionOf(listRef.current);
+
+  const applyFirst = useCallback((data: FollowingResponse) => {
+    const server = data.follows.filter((f) => !unfollowed.current.has(f.tag));
+    const missing = [...followedHere.current.values()].filter((f) => !server.some((s) => s.tag === f.tag));
+    setFollows([...server, ...missing]);
+    setNow(Date.now());
+    setTimeline(
+      data.feed
+        ? { kind: "ready", feed: { ...data.feed, cards: withoutUnfollowed(data.feed.cards, unfollowed.current) }, more: "idle" }
+        : { kind: "error", message: SUBGRAPH_ERROR_COPY },
+    );
+  }, []);
+
+  const loadNewest = useCallback(
+    (tag: string | null) => {
+      const n = ++load.current;
+      setTimeline({ kind: "loading" });
+      void loadFollowing(client, { tag }).then((result) => {
+        if (n !== load.current) return;
+        if (result.ok) applyFirst(result.data);
+        else setTimeline({ kind: "error", message: result.message });
+      });
+    },
+    [client, applyFirst],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const n = ++load.current;
+    void (async () => {
+      if (!(await client.available())) {
+        if (!cancelled) setHome({ kind: "top", message: null });
+        return;
+      }
+      // A cleaned-up effect (StrictMode runs effects twice) sends nothing.
+      if (cancelled) return;
+      const result = await loadFollowing(client);
+      if (cancelled || n !== load.current) return;
+      if (!result.ok) {
+        setHome(result.code === "outside_farcaster" ? { kind: "top", message: null } : { kind: "top", message: result.message });
+        return;
+      }
+      applyFirst(result.data);
+      setHome({ kind: "signed_in" });
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [client, applyFirst]);
+
+  const loadOlder = () => {
+    if (timeline.kind !== "ready" || timeline.more === "loading" || !timeline.feed.nextCursor) return;
+    const n = load.current;
+    const cursor = timeline.feed.nextCursor;
+    setTimeline({ ...timeline, more: "loading" });
+    void loadFollowing(client, { cursor, tag: filter }).then((result) => {
+      if (n !== load.current) return;
+      setNow(Date.now());
+      setTimeline((current) => {
+        if (current.kind !== "ready") return current;
+        if (!result.ok) return { ...current, more: { error: result.message } };
+        if (!result.data.feed) return { ...current, more: { error: SUBGRAPH_ERROR_COPY } };
+        // Only tags unfollowed here are removed: a tag followed elsewhere since keeps its casts, as the cursor moves on.
+        const older = withoutUnfollowed(result.data.feed.cards, unfollowed.current);
+        return {
+          kind: "ready",
+          more: "idle",
+          feed: {
+            cards: appendCards(current.feed.cards, older),
+            nextCursor: result.data.feed.nextCursor,
+            hiddenDeleted: current.feed.hiddenDeleted + result.data.feed.hiddenDeleted,
+          },
+        };
+      });
+    });
+  };
+
+  const choose = (tag: string | null) => {
+    if (tag === filterRef.current) return;
+    filterRef.current = tag;
+    setFilter(tag);
+    loadNewest(tag);
+  };
+
+  /** A tab chosen by the person. Leaving Top tags drops the kept intro; any change drops the reserved height. */
+  const selectTab = (next: "following" | "top") => {
+    setTab(next);
+    setReserve(0);
+    if (next === "following") setKeepIntro(false);
+  };
+
+  const setPendingFor = (tag: string, value: Pending | null) => {
+    const next = new Map(pendingRef.current);
+    if (value) next.set(tag, value);
+    else next.delete(tag);
+    pendingRef.current = next;
+    setPending(next);
+  };
+
+  const setTagMessage = (tag: string, message: string | null) =>
+    setTagMessages((current) => {
+      const next = new Map(current);
+      if (message) next.set(tag, message);
+      else next.delete(tag);
+      return next;
+    });
+
+  /**
+   * One follow or unfollow, from a chip's × or a Top tags row: shown at once, sent, then kept or put back. Only a tap
+   * calls this. Taps on a tag whose request is pending are ignored; different tags can be pending at once.
+   */
+  const toggle = (tag: { display: string; machineName: string }, action: FollowAction, from: "chip" | "row") => {
+    const key = tag.machineName;
+    if (pendingRef.current.has(key)) return;
+    // This tag's old messages, chip and row, go; other tags' stay.
+    setRowMessage((m) => (m?.tag === key ? null : m));
+    setTagMessage(key, null);
+    // Keep the Top tags list where it is if this adds or removes the tabs above it.
+    listTop.current = listPosition();
+    // A first follow from the no-follows home: the tabs appear with Top tags chosen (so the person can follow more),
+    // above the title and intro, which stay.
+    if (action === "follow" && !hasFollows) {
+      setTab("top");
+      setKeepIntro(true);
+    }
+    // The × goes away with its chip at once: focus moves to All rather than to the page.
+    if (from === "chip") allRef.current?.focus();
+    setPendingFor(key, { action, display: tag.display });
+    void sendToggle(client, action, tag).then((result) => {
+      listTop.current = listPosition();
+      setPendingFor(key, null);
+      if (!result.ok) {
+        if (from === "chip") setRowMessage({ tag: key, text: unfollowFailedCopy(tag.display) });
+        else setTagMessage(key, result.message);
+        // A pending follow's chip chosen as the filter goes with it: back to All.
+        if (action === "follow" && filterRef.current === key) {
+          filterRef.current = null;
+          setFilter(null);
+          if (followsRef.current.length > 0) loadNewest(null);
+        }
+        return;
+      }
+      if (action === "follow") {
+        unfollowed.current.delete(key);
+        const added = { tag: key, display: tag.display };
+        followedHere.current.set(key, added);
+        const next = followsRef.current.some((f) => f.tag === key) ? followsRef.current : [...followsRef.current, added];
+        followsRef.current = next;
+        setFollows(next);
+        // The new tag's casts: the newest page again, with the filter as it is now.
+        loadNewest(filterRef.current);
+        return;
+      }
+      followedHere.current.delete(key);
+      unfollowed.current.add(key);
+      const remaining = followsRef.current.filter((x) => x.tag !== key);
+      followsRef.current = remaining;
+      setFollows(remaining);
+      const loaded = timelineRef.current;
+      const emptied =
+        loaded.kind === "ready" &&
+        loaded.feed.cards.length > 0 &&
+        withoutUnfollowed(loaded.feed.cards, unfollowed.current).length === 0;
+      setTimeline((current) =>
+        current.kind === "ready"
+          ? { ...current, feed: { ...current.feed, cards: withoutUnfollowed(current.feed.cards, unfollowed.current) } }
+          : current,
+      );
+      // The last tag from the Following tab: that panel goes, so focus moves to the no-follows title.
+      if (remaining.length === 0 && followingRef.current?.contains(document.activeElement)) focusTitle.current = true;
+      // The filter as it is now: a tag chosen while the DELETE was out stays chosen.
+      if (filterRef.current === key) {
+        filterRef.current = null;
+        setFilter(null);
+        if (remaining.length > 0) loadNewest(null);
+      } else if (emptied && remaining.length > 0) {
+        // Every loaded card was this tag's: the newest page again, rather than "No casts yet" over "Load older".
+        loadNewest(filterRef.current);
+      }
+    });
+  };
+
+  // Shown now: the confirmed list with pending unfollows taken out and pending follows added at the end.
+  const isFollowed = (tag: string) => {
+    const p = pending.get(tag);
+    return p ? p.action === "follow" : follows.some((f) => f.tag === tag);
+  };
+  const shown = [
+    ...follows.filter((f) => pending.get(f.tag)?.action !== "unfollow"),
+    ...[...pending]
+      .filter(([tag, p]) => p.action === "follow" && !follows.some((f) => f.tag === tag))
+      .map(([tag, p]) => ({ tag, display: p.display })),
+  ];
+  // The tabs come with the first follow (at the tap) and go only when the last unfollow is confirmed, so a pending
+  // unfollow of the last tag does not move the page.
+  const hasFollows = home.kind === "signed_in" && (follows.length > 0 || shown.length > 0);
+  const view = home.kind === "checking" ? "checking" : hasFollows ? tab : "top";
+  const chosen = filter === null ? null : (shown.find((f) => f.tag === filter) ?? null);
+
+  const rowFollows: HomeFollows = {
+    ready: home.kind === "signed_in",
+    isFollowed,
+    isPending: (tag) => pending.has(tag),
+    messageFor: (tag) => tagMessages.get(tag) ?? null,
+    toggle: (tag) => toggle(tag, isFollowed(tag.machineName) ? "unfollow" : "follow", "row"),
+  };
+
+  // After a change that added or removed the tabs (or the no-follows title) above the Top tags list, keep the list,
+  // and so the row the person tapped, where it was on screen. Down: take back reserved height first, then scroll.
+  // Up: scroll back as far as the page allows, and reserve the rest above the list. Only when the list was shown
+  // before and after (a hidden panel has no position). Every tap and every answer changes `pending`, so this runs
+  // after each of them; `listTop` is set only just before those changes.
+  useLayoutEffect(() => {
+    if (focusTitle.current && titleRef.current) {
+      focusTitle.current = false;
+      titleRef.current.focus();
+    }
+    const before = listTop.current;
+    listTop.current = null;
+    const after = before === null ? null : positionOf(listRef.current);
+    if (before === null || after === null) return;
+    const moved = after - before;
+    if (moved > 0) {
+      const taken = Math.min(reserve, moved);
+      if (taken > 0) setReserve(reserve - taken);
+      if (moved > taken) window.scrollBy(0, moved - taken);
+    } else if (moved < 0) {
+      const scrolled = Math.max(moved, -window.scrollY);
+      if (scrolled < 0) window.scrollBy(0, scrolled);
+      if (scrolled > moved) setReserve(reserve + (scrolled - moved));
+    }
+  }, [pending, reserve]);
+
+  return (
+    <HomeFollowsContext.Provider value={rowFollows}>
+      {hasFollows ? (
+        <div className={styles.tabs} role="tablist" aria-label="Home">
+          <button
+            type="button"
+            role="tab"
+            id="home-tab-following"
+            // Only while that panel is in the page (it is not rendered under Top tags).
+            aria-controls={view === "following" ? "home-panel-following" : undefined}
+            aria-selected={view === "following"}
+            className={styles.tab}
+            onClick={() => selectTab("following")}
+          >
+            Following
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="home-tab-top"
+            aria-controls="home-panel-top"
+            aria-selected={view === "top"}
+            className={styles.tab}
+            onClick={() => selectTab("top")}
+          >
+            Top tags
+          </button>
+        </div>
+      ) : null}
+
+      {view === "checking" ? <FeedSkeleton count={3} /> : null}
+
+      {view === "following" ? (
+        <section ref={followingRef} role="tabpanel" id="home-panel-following" aria-labelledby="home-tab-following">
+          <h1 className="sr-only">Following</h1>
+          <ChipRow className={styles.row} label="Tags you follow" chosen={filter}>
+            <button ref={allRef} type="button" className={styles.chip} aria-pressed={filter === null} onClick={() => choose(null)}>
+              All
+            </button>
+            {shown.map((f) => (
+              // One element per tag, chosen or not, with its label button always mounted: choosing a pill by keyboard
+              // keeps focus on it. The chosen pill adds the ×: unfollow is one tap from the tag being looked at.
+              <span key={f.tag} className={`${styles.chip} ${styles.tagChip}${f.tag === filter ? ` ${styles.chosen}` : ""}`}>
+                <button type="button" className={styles.chipLabel} aria-pressed={f.tag === filter} onClick={() => choose(f.tag)}>
+                  #{f.display}
+                </button>
+                {f.tag === filter ? (
+                  <button
+                    type="button"
+                    className={styles.unfollow}
+                    aria-label={`Unfollow #${f.display}`}
+                    onClick={() => toggle({ display: f.display, machineName: f.tag }, "unfollow", "chip")}
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                ) : null}
+              </span>
+            ))}
+          </ChipRow>
+          {/* Always rendered, so a failed unfollow is announced when its message appears. */}
+          <p className={styles.message} role="status" aria-live="polite">
+            {rowMessage?.text}
+          </p>
+          {chosen ? (
+            <a className={styles.tagPage} href={miniTagHref(chosen.tag)}>
+              {openTagPageCopy(chosen.display)} <span aria-hidden="true">→</span>
+            </a>
+          ) : null}
+          <div className={styles.timeline}>
+            <TimelineView
+              timeline={timeline}
+              follows={follows}
+              now={now}
+              onOlder={loadOlder}
+              onRetry={() => loadNewest(filterRef.current)}
+              onSeeTopTags={() => selectTab("top")}
+            />
+          </div>
+        </section>
+      ) : null}
+
+      <div
+        hidden={view !== "top"}
+        role={hasFollows ? "tabpanel" : undefined}
+        id="home-panel-top"
+        aria-labelledby={hasFollows ? "home-tab-top" : undefined}
+        className={hasFollows ? styles.topPanel : undefined}
+      >
+        {hasFollows && !keepIntro ? (
+          <h1 className="sr-only">Top tags</h1>
+        ) : home.kind === "signed_in" ? (
+          <>
+            {/* Focusable from script only: where focus goes when the last unfollow takes the Following tab away. */}
+            <h1 ref={titleRef} tabIndex={-1} className={mini.title}>
+              {NO_FOLLOWS_TITLE}
+            </h1>
+            <p className={styles.intro}>{NO_FOLLOWS_COPY}</p>
+          </>
+        ) : (
+          <>
+            <h1 className={mini.title}>Top tags</h1>
+            {home.kind === "top" ? <p className={styles.intro}>{home.message ?? OUTSIDE_COPY}</p> : null}
+          </>
+        )}
+        {/* One element for the life of the page, so following from a row never remounts or jumps the list. */}
+        {reserve > 0 ? <div aria-hidden="true" style={{ height: reserve }} /> : null}
+        <div ref={listRef}>{topTags}</div>
+      </div>
+    </HomeFollowsContext.Provider>
+  );
+}
+
+function TimelineView({
+  timeline,
+  follows,
+  now,
+  onOlder,
+  onRetry,
+  onSeeTopTags,
+}: {
+  timeline: Timeline;
+  follows: FollowedTag[];
+  now: number;
+  onOlder: () => void;
+  onRetry: () => void;
+  onSeeTopTags: () => void;
+}) {
+  if (timeline.kind === "loading") return <FeedSkeleton count={3} />;
+  if (timeline.kind === "error") {
+    return (
+      <div className={styles.state} role="alert">
+        <h2 className={styles.stateTitle}>{LOAD_FAILED_TITLE}</h2>
+        <p className={styles.stateText}>{timeline.message}</p>
+        <button type="button" className={feedStyles.button} onClick={onRetry}>
+          {TRY_AGAIN}
+        </button>
+      </div>
+    );
+  }
+  const { cards, nextCursor, hiddenDeleted } = timeline.feed;
+  const more = timeline.more;
+  const hidden = hiddenDeleted > 0 ? hiddenDeletedCopy(hiddenDeleted) : null;
+  return (
+    <>
+      {cards.length === 0 ? (
+        hidden ? (
+          <p className={feedStyles.state}>{hidden}</p>
+        ) : (
+          <div className={styles.state}>
+            <h2 className={styles.stateTitle}>{NO_CASTS_TITLE}</h2>
+            <p className={styles.stateText}>{NO_CASTS_COPY}</p>
+            <button type="button" className={feedStyles.button} onClick={onSeeTopTags}>
+              {SEE_TOP_TAGS}
+            </button>
+          </div>
+        )
+      ) : (
+        <ol className={feedStyles.list}>
+          {cards.map((c) => (
+            <li key={c.key}>
+              {/* Reads as matchedLabel: "You follow #onchain and #Base", the tags in bold. */}
+              <p className={styles.matched}>
+                You follow{" "}
+                {matchedNames(c.matched, follows).map((name, i, all) => (
+                  <span key={name}>
+                    {i > 0 ? (i === all.length - 1 ? " and " : ", ") : null}
+                    <strong className={styles.matchedTag}>{name}</strong>
+                  </span>
+                ))}
+              </p>
+              <CastCard {...c.card} tagHref={miniTagHref} now={now} linksAlign="start" />
+            </li>
+          ))}
+        </ol>
+      )}
+      {cards.length > 0 && hidden ? <p className={feedStyles.note}>{hidden}</p> : null}
+      {nextCursor ? (
+        <div className={feedStyles.more}>
+          <button
+            type="button"
+            className={feedStyles.button}
+            onClick={onOlder}
+            disabled={more === "loading"}
+            aria-busy={more === "loading" || undefined}
+          >
+            {more === "loading" ? "Loading…" : "Load older casts"}
+          </button>
+        </div>
+      ) : null}
+      {typeof more === "object" ? (
+        <p className={feedStyles.note} role="alert">
+          {more.error}
+        </p>
+      ) : null}
+    </>
+  );
+}

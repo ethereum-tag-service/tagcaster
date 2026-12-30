@@ -38,6 +38,8 @@ import MiniTagPage from "@/app/mini/tag/[name]/page";
 import { SUBGRAPH_ERROR_COPY } from "@/components/feed/Feed";
 import { FollowButton } from "@/app/mini/FollowButton";
 import { NO_CASTS_COPY } from "@/app/mini/TagNotFound";
+import { BackToFeed } from "@/components/site/BackToFeed";
+import { MINI_LINKS } from "@/lib/view/link-scheme";
 
 const props = (name: string, search: Record<string, string> = {}) => ({
   params: Promise.resolve({ name }),
@@ -89,6 +91,15 @@ describe("slim tag page", () => {
     const tree = await MiniTagPage(props("BASE"));
     const button = elements(tree).find((el) => el.type === FollowButton);
     expect(button?.props.tag).toEqual({ display: "Base", machineName: "base" });
+  });
+
+  it("the back link reads '← Home' and goes to the mini home, on the page and on its not-found", async () => {
+    mocks.loadSubgraph.mockResolvedValue({ ok: true, value: BASE });
+    const back = (tree: ReactNode) => elements(tree).find((el) => el.type === BackToFeed);
+    for (const tree of [await MiniTagPage(props("base")), MiniTagNotFound()]) {
+      expect(back(tree)?.props).toMatchObject({ href: MINI_LINKS.home, label: "Home" });
+    }
+    expect(renderToStaticMarkup(<MiniTagNotFound />)).toContain(`href="${MINI_LINKS.home}">← Home</a>`);
   });
 
   it("the not-found page renders a busy state first, never 'No casts yet' before the follow list is read", () => {

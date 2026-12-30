@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Not found" };
 export default function MiniTagNotFound() {
   return (
     <main id="main" className={styles.main}>
-      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Top tags" />
+      <BackToFeed className={detail.back} href={MINI_LINKS.home} label="Home" />
       <TagNotFound titleClassName={`${styles.title} ${styles.tagTitle}`} messageClassName={detail.message} />
     </main>
   );

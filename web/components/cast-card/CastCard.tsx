@@ -5,6 +5,7 @@ import styles from "./CastCard.module.css";
 import {
   avatarColor,
   dateFromUnixSeconds,
+  formatRelative,
   formatUtc,
   hostOf,
   initialOf,
@@ -41,23 +42,29 @@ function ExternalLink({ href, children }: { href: string | null; children: React
   );
 }
 
-function Time({ date }: { date: Date }) {
-  return <time dateTime={date.toISOString()}>{formatUtc(date)}</time>;
+/** The full UTC time; with `now`, the short age, the full time in the title. */
+function Time({ date, now }: { date: Date; now?: number }) {
+  if (now === undefined) return <time dateTime={date.toISOString()}>{formatUtc(date)}</time>;
+  return (
+    <time dateTime={date.toISOString()} title={formatUtc(date)}>
+      {formatRelative(date, now)}
+    </time>
+  );
 }
 
 /** "· time", linked when href is set; nothing when there is no valid date. */
-function When({ date, href }: { date: Date | null; href?: string | null }) {
+function When({ date, href, now }: { date: Date | null; href?: string | null; now?: number }) {
   if (!date) return null;
   return (
     <span className={styles.when}>
       <span aria-hidden="true">· </span>
       {href ? (
         <a className={styles.muted} href={href} target="_blank" rel="noopener noreferrer">
-          <Time date={date} />
+          <Time date={date} now={now} />
           <NewTab />
         </a>
       ) : (
-        <Time date={date} />
+        <Time date={date} now={now} />
       )}
     </span>
   );
@@ -199,12 +206,14 @@ function FoundHeader({
   recordDate,
   taggerHref,
   farcaster,
+  now,
 }: {
   cast: FoundCast;
   nameId: string;
   recordDate: Date | null;
   taggerHref: string;
   farcaster: string | null;
+  now?: number;
 }) {
   const castDate = parseIso(cast.timestamp) ?? recordDate;
   const name = cast.author.displayName || cast.author.username;
@@ -214,7 +223,7 @@ function FoundHeader({
         {name}
       </a>
       <span className={styles.muted}>@{cast.author.username}</span>
-      <When date={castDate} href={farcaster} />
+      <When date={castDate} href={farcaster} now={now} />
     </header>
   );
 }
@@ -231,7 +240,7 @@ function uniqueTags(tags: CastCardProps["tags"]): CastCardProps["tags"] {
 }
 
 /** One tagging record: the cast (or why it can't be shown) and its onchain tags. */
-export function CastCard({ tags, tagger, recordTime, links, tagHref, taggerHref, cast }: CastCardProps) {
+export function CastCard({ tags, tagger, recordTime, links, tagHref, taggerHref, cast, now, linksAlign }: CastCardProps) {
   const nameId = useId();
   const recordDate = dateFromUnixSeconds(recordTime);
   const found = cast.state === "found" ? cast : null;
@@ -249,7 +258,7 @@ export function CastCard({ tags, tagger, recordTime, links, tagHref, taggerHref,
       <div className={styles.body}>
         {cast.state === "found" ? (
           <>
-            <FoundHeader cast={cast} nameId={nameId} recordDate={recordDate} taggerHref={taggerHref} farcaster={farcaster} />
+            <FoundHeader cast={cast} nameId={nameId} recordDate={recordDate} taggerHref={taggerHref} farcaster={farcaster} now={now} />
             {cast.text ? <CastText text={cast.text} tags={tags} tagHref={tagHref} /> : null}
             {cast.embeds.length > 0 ? (
               <div className={styles.embeds}>
@@ -265,7 +274,7 @@ export function CastCard({ tags, tagger, recordTime, links, tagHref, taggerHref,
               <a className={`${styles.name} ${styles.mono}`} href={taggerHref} title={tagger} id={nameId}>
                 {shortAddress(tagger)}
               </a>
-              <When date={recordDate} />
+              <When date={recordDate} now={now} />
             </header>
             <p className={styles.unavailable}>{UNAVAILABLE_COPY[cast.reason]}</p>
           </>
@@ -288,7 +297,7 @@ export function CastCard({ tags, tagger, recordTime, links, tagHref, taggerHref,
               </li>
             ))}
           </ul>
-          <span className={styles.links}>
+          <span className={linksAlign === "start" ? `${styles.links} ${styles.linksStart}` : styles.links}>
             <ExternalLink href={links.etscan}>Tagscan</ExternalLink>
             <ExternalLink href={links.tx}>Tx</ExternalLink>
             <ExternalLink href={farcaster}>Farcaster</ExternalLink>
