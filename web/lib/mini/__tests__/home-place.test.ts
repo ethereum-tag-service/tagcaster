@@ -4,7 +4,7 @@
 // history is blocked.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOME_PLACE_KEY, MAX_LIST_OFFSET, MAX_SHOWN, readHomePlace, writeHomePlace } from "@/lib/mini/home-place";
+import { HOME_PLACE_KEY, MAX_LIST_OFFSET, MAX_QUERY_LENGTH, MAX_SHOWN, readHomePlace, writeHomePlace } from "@/lib/mini/home-place";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -49,6 +49,20 @@ describe("home place", () => {
     expect(readHomePlace()).toEqual({ shown: 121, listOffset: 0 });
     window.history.replaceState({ [HOME_PLACE_KEY]: "70" }, "");
     expect(readHomePlace()).toEqual({});
+  });
+
+  it("the tag search (tagcaster-88r.49): kept as typed, up to MAX_QUERY_LENGTH; anything else is dropped", () => {
+    writeHomePlace({ query: " #Bit" });
+    expect(readHomePlace()).toEqual({ query: " #Bit" });
+    writeHomePlace({ query: undefined });
+    expect(readHomePlace()).toEqual({});
+    expect(MAX_QUERY_LENGTH).toBe(100);
+    window.history.replaceState({ [HOME_PLACE_KEY]: { query: "a".repeat(MAX_QUERY_LENGTH) } }, "");
+    expect(readHomePlace().query).toHaveLength(MAX_QUERY_LENGTH);
+    for (const bad of ["", "a".repeat(MAX_QUERY_LENGTH + 1), 5, null, ["bit"], { q: "bit" }]) {
+      window.history.replaceState({ [HOME_PLACE_KEY]: { query: bad, shown: 70 } }, "");
+      expect(readHomePlace()).toEqual({ shown: 70 });
+    }
   });
 
   it("blocked history (reads and writes throw): {} and no error", () => {

@@ -9,7 +9,6 @@ import {
   FollowingHome,
   LOAD_FAILED_TITLE,
   NO_CASTS_TITLE,
-  NO_FOLLOWS_COPY,
   NO_FOLLOWS_TITLE,
   OUTSIDE_COPY,
   SEE_TOP_TAGS,
@@ -119,15 +118,17 @@ describe("FollowingHome (mounted)", () => {
     expect(api.calls).toEqual([]);
   });
 
-  it("no follows: the top tags with the follow prompt; only one GET, also under StrictMode", async () => {
+  it("no follows: the top tags under 'Follow a tag'; only one GET, also under StrictMode", async () => {
     const api = fakeApi([], { "": feed([]) });
     render(
       <StrictMode>
         <FollowingHome topTags={TOP} client={api.client} />
       </StrictMode>,
     );
-    await waitFor(() => expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy());
     expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE }).closest("[hidden]")).toBeNull();
+    // The line under the title is gone (tagcaster-88r.49): the search field follows the title.
+    expect(screen.queryByText(/Casts with the tags you follow will show here/)).toBeNull();
     expect(screen.queryByText(OUTSIDE_COPY)).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
     // The effect StrictMode cleans up sends nothing: one GET.
@@ -272,7 +273,7 @@ describe("FollowingHome (mounted)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await waitFor(() => expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy());
     expect(screen.queryByRole("heading", { name: "Following" })).toBeNull();
   });
 
@@ -298,7 +299,7 @@ describe("FollowingHome (mounted)", () => {
     expect(screen.queryByRole("button", { name: "Unfollow #Base" })).toBeNull();
   });
 
-  it("the same with the only follow: the home stays on the top tags with the prompt", async () => {
+  it("the same with the only follow: the home stays on the top tags under 'Follow a tag'", async () => {
     const api = fakeApi([BASE], {
       "": feed([card("1", ["base"])]),
       "?tag=base": feed([card("1", ["base"])]),
@@ -311,11 +312,11 @@ describe("FollowingHome (mounted)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unfollow #Base" }));
     await waitFor(() => expect(api.writes()).toHaveLength(1));
     await act(async () => api.writes()[0].respond(200, { tag: "base", removed: true }));
-    await waitFor(() => expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy());
     await act(async () => api.read("/api/following?tag=base")!.answer!());
     await act(() => new Promise((r) => setTimeout(r, 20)));
 
-    expect(screen.getByText(NO_FOLLOWS_COPY)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Following" })).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
   });
@@ -634,8 +635,13 @@ function layoutModel({ maxScroll = 10_000 } = {}) {
     return { top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
   });
   Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  // Height added below the list (a short page) lets the page scroll that much further.
+  const tail = () => {
+    const spacer = list().nextElementSibling as HTMLElement | null;
+    return spacer?.getAttribute("aria-hidden") === "true" ? parseFloat(spacer.style.height) || 0 : 0;
+  };
   const scrollBy = vi.fn((_x: number, dy: number) => {
-    y = Math.min(Math.max(y + dy, 0), maxScroll);
+    y = Math.min(Math.max(y + dy, 0), maxScroll + tail());
   });
   window.scrollBy = scrollBy as unknown as typeof window.scrollBy;
   return {
@@ -645,6 +651,7 @@ function layoutModel({ maxScroll = 10_000 } = {}) {
     },
     /** The list's top on screen (so any row's, offset by a constant), or null while hidden. */
     listTop: () => (list().closest("[hidden]") ? null : above() - y),
+    tail,
     reserve: () => above() - (document.querySelector('[role="tablist"]') ? TABS_HEIGHT : 0) - (document.querySelector("h1:not(.sr-only)") ? TITLE_HEIGHT : 0),
   };
 }
@@ -677,6 +684,26 @@ describe("FollowingHome: list in place, focus, messages (mounted)", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
     expect(screen.queryByRole("heading", { name: NO_FOLLOWS_TITLE })).toBeNull();
     expect(screen.getByRole("heading", { name: "Top tags" }).className).toBe("sr-only");
+  });
+
+  it("first follow on a page too short to scroll (a search with few results): height is added below; the row stays put", async () => {
+    const layout = layoutModel({ maxScroll: 10 });
+    const api = fakeApi([], { "": feed([]) });
+    render(<FollowingHome topTags={TOP_LIST} client={api.client} />);
+    await noFollowsShown();
+    const before = layout.listTop();
+    fireEvent.click(rowButton("Base"));
+    expect(layout.listTop()).toBe(before);
+    expect(window.scrollY).toBe(TABS_HEIGHT);
+    // At least the shortfall (the model's panel has no height, so here it is a screen's worth).
+    expect(layout.tail()).toBeGreaterThanOrEqual(TABS_HEIGHT - 10);
+    await waitFor(() => expect(posts(api)).toHaveLength(1));
+    await act(async () => posts(api)[0].respond(201, followedOk("base", "Base")));
+    expect(layout.listTop()).toBe(before);
+    // Changing tabs drops it.
+    fireEvent.click(screen.getByRole("tab", { name: "Following" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Top tags" }));
+    expect(layout.tail()).toBe(0);
   });
 
   it("first follow scrolled halfway down: the row stays put", async () => {

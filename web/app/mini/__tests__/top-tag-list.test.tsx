@@ -307,8 +307,8 @@ describe("TopTags (server): getAllTags, the count, the error and empty states", 
 
   it("only the fields a row shows cross to the browser", async () => {
     mocks.getAllTags.mockResolvedValue({ tags: [{ ...tag(1), coinAddress: "0xabc", status: "TOKENIZED" }], recordCount: 1, firstRecordAt: 1 });
-    const element = await TopTags();
-    const list = (element.props.children as React.ReactElement<{ tags: ListTag[] }>[])[1];
+    // The list itself, with its count line and search field (tagcaster-88r.49).
+    const list = (await TopTags()) as React.ReactElement<{ tags: ListTag[] }>;
     expect(list.type).toBe(TopTagList);
     expect(list.props.tags).toEqual([{ display: "#Tag1", machineName: "tag1", recordCount: 99 }]);
   });
