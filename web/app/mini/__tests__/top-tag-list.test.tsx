@@ -87,8 +87,10 @@ describe("TopTagList: 20 rows, then 50 at a time, then the end", () => {
     render(<TopTagList tags={[{ display: "#Base", machineName: "base", recordCount: 1 }, { display: "onchain", machineName: "onchain", recordCount: 1234 }]} />);
     expect(screen.getByRole("link", { name: "#Base" }).getAttribute("href")).toBe(MINI_LINKS.tagHref("base"));
     expect(screen.getByRole("link", { name: "#onchain" }).getAttribute("href")).toBe(MINI_LINKS.tagHref("onchain"));
-    expect(screen.getByText("1 record")).toBeTruthy();
-    expect(screen.getByText("1,234 records")).toBeTruthy();
+    // One record per cast: the count says casts, as the site's /tags does.
+    expect(screen.getByText("1 cast")).toBeTruthy();
+    expect(screen.getByText("1,234 casts")).toBeTruthy();
+    expect(screen.queryByText(/records?$/)).toBeNull();
   });
 });
 

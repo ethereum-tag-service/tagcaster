@@ -46,7 +46,7 @@ export function TopTagList({ tags }: { tags: ListTag[] }) {
         {tags.slice(0, shown).map((t) => (
           <li key={t.machineName}>
             <a href={MINI_LINKS.tagHref(t.machineName)}>{hashtag(t.display)}</a>
-            <span className={styles.count}>{plural(t.recordCount, "record", "records")}</span>
+            <span className={styles.count}>{plural(t.recordCount, "cast", "casts")}</span>
             <TopTagFollow tag={{ display: t.display.replace(/^#/, ""), machineName: t.machineName }} />
           </li>
         ))}
