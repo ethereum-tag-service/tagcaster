@@ -76,6 +76,24 @@ export const events = pgTable(
   ],
 );
 
+/**
+ * Sign-in sessions for the mini app on Farcaster web (tagcaster-88r.52): one row per session token. The token itself
+ * is never stored, only its SHA-256 (lib/auth/session.ts). Created only from a verified, recent Quick Auth token
+ * (POST /api/session); expires a fixed 30 days after sign-in (`expires_at`, set and checked with the database's
+ * clock); deleted with the person's data.
+ */
+export const sessions = pgTable(
+  "sessions",
+  {
+    /** SHA-256 of the session token, lowercase hex. */
+    tokenHash: text("token_hash").primaryKey(),
+    fid: bigint("fid", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("sessions_fid_idx").on(t.fid), index("sessions_expires_at_idx").on(t.expiresAt)],
+);
+
 export type Follow = typeof follows.$inferSelect;
 export type Event = typeof events.$inferSelect;
 export type FollowCount = typeof followCounts.$inferSelect;

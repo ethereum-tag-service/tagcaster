@@ -63,12 +63,22 @@ const verify = (req: Request, domains: readonly string[] = [DOMAIN]) => verifyFa
 
 describe("verifyFarcasterAuth", () => {
   it("returns the token's sub as the Farcaster ID", async () => {
-    await expect(verify(request(jwt({})))).resolves.toEqual({ ok: true, fid: FID });
+    await expect(verify(request(jwt({})))).resolves.toEqual({ ok: true, fid: FID, issuedAt: expect.any(Number) });
+  });
+
+  it("returns the verified iat as issuedAt (tagcaster-88r.52), and none when the token has no iat", async () => {
+    const iat = Math.floor(Date.now() / 1000) - 42;
+    await expect(verify(request(jwt({ iat })))).resolves.toEqual({ ok: true, fid: FID, issuedAt: iat });
+    await expect(verify(request(jwt({ iat: undefined })))).resolves.toEqual({ ok: true, fid: FID });
   });
 
   it("accepts any configured domain", async () => {
     const token = jwt({ aud: "preview.tagcaster.app" });
-    await expect(verify(request(token), [DOMAIN, "preview.tagcaster.app"])).resolves.toEqual({ ok: true, fid: FID });
+    await expect(verify(request(token), [DOMAIN, "preview.tagcaster.app"])).resolves.toEqual({
+      ok: true,
+      fid: FID,
+      issuedAt: expect.any(Number),
+    });
   });
 
   describe("refuses", () => {
@@ -189,7 +199,7 @@ describe("verifyFarcasterAuth", () => {
     });
 
     it("does not narrow them either: a token for a configured domain passes on any Host", async () => {
-      await expect(verify(request(jwt({}), spoofed, "https://evil.example/api/me"))).resolves.toEqual({
+      await expect(verify(request(jwt({}), spoofed, "https://evil.example/api/me"))).resolves.toMatchObject({
         ok: true,
         fid: FID,
       });
@@ -204,8 +214,8 @@ describe("verifyFarcasterAuth", () => {
         const at = (aud: string) => fresh(request(jwt({ aud }), spoofed, "https://evil.example/api/me"), { client });
         await expect(at("evil.example")).resolves.toMatchObject({ reason: "wrong_audience" });
         await expect(at("tagcaster.app")).resolves.toMatchObject({ reason: "wrong_audience" });
-        await expect(at("dev.tagcaster.app")).resolves.toEqual({ ok: true, fid: FID });
-        await expect(at("preview.tagcaster.app")).resolves.toEqual({ ok: true, fid: FID });
+        await expect(at("dev.tagcaster.app")).resolves.toMatchObject({ ok: true, fid: FID });
+        await expect(at("preview.tagcaster.app")).resolves.toMatchObject({ ok: true, fid: FID });
       } finally {
         vi.unstubAllEnvs();
         vi.resetModules();

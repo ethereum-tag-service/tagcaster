@@ -17,8 +17,11 @@ export type FollowView =
   | { kind: "outside" }
   /** The follow list could not be read. */
   | { kind: "unavailable"; message: string }
-  /** `display`: the tag as first followed, when followed. `message`: the last failure, until the next click. */
-  | { kind: "ready"; followed: boolean; pending: boolean; display: string | null; message: string | null };
+  /**
+   * `display`: the tag as first followed, when followed. `message`: the last failure, until the next click.
+   * `signedOut`: Farcaster web, not signed in, so the list was not read (shown as not followed).
+   */
+  | { kind: "ready"; followed: boolean; pending: boolean; display: string | null; message: string | null; signedOut?: boolean };
 
 export type FollowAction = "follow" | "unfollow";
 
@@ -31,14 +34,22 @@ export function followKey(tag: string): string {
 }
 
 /**
- * Reads the person's follows (GET only, never a sign-in prompt on Farcaster web) and says whether `machineName` is one
- * of them. Not signed in on Farcaster web (tagcaster-88r.51): shown as not followed, so a tap on Follow signs in and
- * follows; the server keeps a tag already followed as followed.
+ * Reads the person's follows (GET only) and says whether `machineName` is one of them. Not signed in on Farcaster web
+ * (tagcaster-88r.51): no sign-in prompt; shown as not followed (`signedOut`), so a tap on Follow signs in and follows;
+ * the server keeps a tag already followed as followed. A stored session (tagcaster-88r.52) reads the list as signed in.
+ *
+ * `tap`: the person tapped a sign-in button for this read, so on Farcaster web it may ask them to sign in. A sign-in
+ * that did not finish is still `signedOut`, with its message.
  */
-export async function loadFollowView(client: MiniApiClient, machineName: string): Promise<FollowView> {
+export async function loadFollowView(client: MiniApiClient, machineName: string, { tap = false }: { tap?: boolean } = {}): Promise<FollowView> {
   if (!(await client.available())) return { kind: "outside" };
-  const list = await client.request<FollowList>("/api/follows");
-  if (!list.ok && list.code === "sign_in_needed") return { kind: "ready", followed: false, pending: false, display: null, message: null };
+  const list = tap ? await client.request<FollowList>("/api/follows", { tap: true }) : await client.request<FollowList>("/api/follows");
+  if (!list.ok && list.code === "sign_in_needed") {
+    return { kind: "ready", followed: false, pending: false, display: null, message: null, signedOut: true };
+  }
+  if (!list.ok && tap && list.code === "sign_in_failed") {
+    return { kind: "ready", followed: false, pending: false, display: null, message: list.message, signedOut: true };
+  }
   if (!list.ok) return list.code === "outside_farcaster" ? { kind: "outside" } : { kind: "unavailable", message: list.message };
   const follows = Array.isArray(list.data?.follows) ? list.data.follows : [];
   const key = followKey(machineName);

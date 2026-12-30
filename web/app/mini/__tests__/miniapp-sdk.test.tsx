@@ -105,4 +105,23 @@ describe("MiniAppSdk: Quick Auth with web or mobile", () => {
     await waitFor(() => expect(handed.auth).toHaveLength(1));
     expect(handed.auth[0]).toBeNull();
   });
+
+  it("hands over the fid the context reports (tagcaster-88r.52), and none when it is missing or not a fid", async () => {
+    inIframe();
+    const cases: [unknown, number | undefined][] = [
+      [{ client: { platformType: "web" }, user: { fid: 42 } }, 42],
+      [{ client: { platformType: "web" } }, undefined],
+      [{ client: { platformType: "web" }, user: { fid: "42" } }, undefined],
+      [{ client: { platformType: "web" }, user: { fid: 0 } }, undefined],
+      [{ client: { platformType: "web" }, user: { fid: 1.5 } }, undefined],
+    ];
+    for (const [context, fid] of cases) {
+      handed.auth = [];
+      host.context = context;
+      const { unmount } = render(<MiniAppSdk />);
+      await waitFor(() => expect(handed.auth).toHaveLength(1));
+      expect(handed.auth[0]?.fid).toBe(fid);
+      unmount();
+    }
+  });
 });

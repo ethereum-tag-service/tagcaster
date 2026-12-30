@@ -4,7 +4,7 @@ import { track } from "@vercel/analytics";
 import { useEffect } from "react";
 import { type MiniAppEntryType, type MiniAppOpen, sendMiniAppOpen } from "@/lib/mini/analytics";
 import { type MiniAuth, setMiniAuth } from "@/lib/mini/api-client";
-import { hostIsWeb, startMiniApp } from "@/lib/mini/bridge";
+import { contextFid, hostIsWeb, startMiniApp } from "@/lib/mini/bridge";
 
 // MINIAPP_ENTRIES must list exactly the installed SDK's location types: typecheck fails when they drift apart.
 type SdkLocationType = NonNullable<Awaited<(typeof import("@farcaster/miniapp-sdk"))["sdk"]["context"]>["location"]>["type"];
@@ -68,12 +68,15 @@ export function MiniAppSdk({ analytics = false }: { analytics?: boolean } = {}) 
           context = undefined;
         }
         const quickAuth = sdk.quickAuth;
+        // `fid`: the account the client reports, untrusted; only a stored session for that same fid is used
+        // (tagcaster-88r.52).
         const auth: MiniAuth = {
           getToken: () => quickAuth.getToken(),
           get token() {
             return quickAuth.token;
           },
           web: hostIsWeb(context, inReactNative()),
+          fid: contextFid(context),
         };
         setMiniAuth(auth);
         return stop;

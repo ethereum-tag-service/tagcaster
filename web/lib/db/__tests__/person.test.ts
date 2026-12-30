@@ -23,6 +23,8 @@ const SEEDS: Record<string, (fid: number) => SQL> = {
   follows: (fid) => sql`INSERT INTO follows (fid, machine_name, display) VALUES (${fid}, 'art', 'Art')`,
   follow_counts: (fid) => sql`INSERT INTO follow_counts (fid, count) VALUES (${fid}, 1)`,
   events: (fid) => sql`INSERT INTO events (fid, type) VALUES (${fid}, 'first_follow')`,
+  sessions: (fid) =>
+    sql`INSERT INTO sessions (token_hash, fid, expires_at) VALUES (${fid.toString(16).padStart(64, "0")}, ${fid}, now() + interval '30 days')`,
 };
 
 async function rows<T>(query: SQL): Promise<T[]> {

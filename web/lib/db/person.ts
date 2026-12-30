@@ -1,7 +1,7 @@
 import "server-only";
 
 import { sql } from "drizzle-orm";
-import { events, followCounts, follows } from "@/db/schema";
+import { events, followCounts, follows, sessions } from "@/db/schema";
 import type { Db } from "./index";
 
 // Deleting a person's data: the one place that removes everything Tagcaster's database holds for a Farcaster ID.
@@ -26,7 +26,9 @@ function rowsOf<T>(result: unknown): T[] {
 }
 
 /**
- * Delete everything stored for a person: follows, events and their follow count.
+ * Delete everything stored for a person: follows, events, their follow count and every sign-in session (so a session
+ * token kept in any browser stops working at once). The result counts follows and events only; its shape is the API's
+ * (DELETE /api/me/data).
  *
  * The count is decremented by the follows this statement deleted, not deleted outright: a follow added concurrently is
  * not in this statement's snapshot, so it survives, while an UPDATE or DELETE of the counter row acts on the row's
@@ -43,6 +45,8 @@ export async function deletePersonData(db: Db, fid: number): Promise<DeletePerso
       DELETE FROM ${follows} WHERE fid = ${fid} RETURNING 1
     ), deleted_events AS (
       DELETE FROM ${events} WHERE fid = ${fid} RETURNING 1
+    ), deleted_sessions AS (
+      DELETE FROM ${sessions} WHERE fid = ${fid} RETURNING 1
     ), uncounted AS (
       UPDATE ${followCounts} SET count = ${followCounts}.count - (SELECT count(*) FROM deleted_follows)::int
       WHERE ${followCounts}.fid = ${fid}
@@ -51,6 +55,7 @@ export async function deletePersonData(db: Db, fid: number): Promise<DeletePerso
     SELECT
       (SELECT count(*) FROM deleted_follows)::int AS follows,
       (SELECT count(*) FROM deleted_events)::int AS events,
+      (SELECT count(*) FROM deleted_sessions)::int AS sessions,
       (SELECT count(*) FROM uncounted)::int AS uncounted
   `);
   await db.execute(sql`DELETE FROM ${followCounts} WHERE fid = ${fid} AND count = 0`);

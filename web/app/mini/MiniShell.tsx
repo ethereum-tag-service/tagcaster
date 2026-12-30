@@ -9,6 +9,8 @@ import styles from "./mini.module.css";
 
 export const INFO_LABEL = "About Tagcaster";
 export const SEE_TOP_TAGS = "See top tags";
+/** Farcaster web, not signed in: the button that asks for sign-in (tagcaster-88r.51; the home and the tag not-found). */
+export const SIGN_IN_COPY = "Sign in to see your tags";
 
 /**
  * The info button: a circled i, 48 px target, to the info page. On every mini screen but the info page. `className`:
