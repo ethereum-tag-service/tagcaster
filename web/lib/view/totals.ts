@@ -30,5 +30,5 @@ export function totalsStats(totals: Totals): { last24h: TotalsStat; allTime: Tot
 
 /** Note for counts over the recent window; null when the window is complete. */
 export function windowNote(window: RecentWindow): string | null {
-  return window.complete ? null : `In the last ${plural(window.windowSize, "record", "records")}`;
+  return window.complete ? null : `In the last ${plural(window.windowSize, "cast", "casts")}`;
 }

@@ -74,7 +74,7 @@ export default async function MiniTagPage({ params, searchParams }: Props) {
             name={name}
             cursor={cursor}
             newestHref={MINI_LINKS.tagHref(machineName)}
-            emptyCopy={`No Tagcaster records for ${display}.`}
+            emptyCopy={`No Tagcaster casts for ${display}.`}
             failed={!tag.ok}
           />
         </Suspense>
