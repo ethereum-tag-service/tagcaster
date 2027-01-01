@@ -20,8 +20,9 @@ const MAX_ATTEMPTS = 3;
 const SILENCES_PER_DAY = 3;
 /** This many casts in a row without an answer end the run: the model is probably down. */
 const MODEL_DOWN = 2;
-/** No sending for this long after an unclear answer; twice as long after each further one. */
+/** No sending for this long after an unclear answer; twice as long after each further one, up to the longest. */
 const SEND_PAUSE = 3_600;
+const LONGEST_PAUSE = 6 * 3_600;
 const MAX_LINE = 120;
 /** A normal Farcaster cast holds 320 bytes; longer ones are cut in the feed. */
 const MAX_BYTES = 320;
@@ -437,7 +438,7 @@ export async function work(state, deps, limits) {
 function sendingResumes(state) {
   const tried = state.replies.filter((r) => r.status !== "refused");
   const unclear = tried.length - 1 - tried.findLastIndex((r) => r.status !== "unknown");
-  return unclear > 0 ? tried.at(-1).at + SEND_PAUSE * 2 ** (unclear - 1) : 0;
+  return unclear > 0 ? tried.at(-1).at + Math.min(LONGEST_PAUSE, SEND_PAUSE * 2 ** (unclear - 1)) : 0;
 }
 
 function skipReason(state, item, cast, isNew, now, limits) {

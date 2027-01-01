@@ -284,21 +284,21 @@ describe("sending", () => {
     expect(died.log[0].reason).toBe("already replied to this cast");
   });
 
-  it("the pause doubles while answers stay unclear, and ends with one that is clear", async () => {
+  it("the pause doubles while answers stay unclear, up to 6 hours, and ends with one that is clear", async () => {
     const b = bot({ limits: { maxAge: 30 * DAY } });
     const limits = { ...LIMITS, maxAge: 30 * DAY };
     b.deps.post = vi.fn(async () => {
       throw new Error("HTTP 500");
     });
-    await b.see(...[1, 2, 3, 4, 5].map((i) => record(`u${i}`, [`tag${i}`])));
-    for (const hours of [1, 2, 4]) {
+    await b.see(...[1, 2, 3, 4, 5, 6, 7].map((i) => record(`u${i}`, [`tag${i}`])));
+    for (const hours of [1, 2, 4, 6, 6]) {
       b.clock.now += hours * 3_600 - 1;
       expect(await work(b.state, b.deps, limits)).toMatchObject({ paused: true });
       b.clock.now += 1;
-      if (hours === 4) b.deps.post = vi.fn(async () => ({ hash: "0xok" }));
+      if (b.state.replies.length === 5) b.deps.post = vi.fn(async () => ({ hash: "0xok" }));
       expect(await work(b.state, b.deps, limits)).not.toHaveProperty("paused");
     }
-    expect(b.state.replies.map((r) => r.status)).toEqual(["unknown", "unknown", "unknown", "sent", "sent"]);
+    expect(b.state.replies.map((r) => r.status)).toEqual([...Array(5).fill("unknown"), "sent", "sent"]);
   });
 
   it("a refused reply stops the run, is tried again, and is given up after three", async () => {
