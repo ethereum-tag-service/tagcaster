@@ -27,6 +27,7 @@ This repo was split out of the ETS monorepo (`apps/tagcaster-processor`) at ETS 
 | `./scripts/deploy-flyio.sh staging` | Stage Fly.io secrets and deploy |
 | `node scripts/daily-check.mjs` | Read-only check of the live instance: balances, health, queue, last confirmed tx (runbook: `docs/RUNBOOK.md`) |
 | `node scripts/health-watch.mjs --dry-run` | Run the check and show what the Discord alert would say; sends nothing |
+| `node scripts/bot-replies.mjs --room` | Run the bot's hard casts through the model; posts nothing (runbook: [Bot replies](./docs/RUNBOOK.md#bot-replies)) |
 | `with-secrets ets -- node scripts/setup-v2-channel.mjs` | Plan the v2 channel setup (txs 1–7) and the move of the 2026-11-25 channel's balance (8–9); sends nothing. `--execute` sends, with owner approval |
 | `cd web && corepack pnpm install --frozen-lockfile && corepack pnpm typecheck && corepack pnpm lint && corepack pnpm test && corepack pnpm build` | Viewer app gate (`web/`, own lockfile; CI job `web`) |
 
@@ -82,6 +83,8 @@ The write path is `src/submitter/`. The header of `src/submitter/submitter.ts` s
     ├── topup-channel.mjs     # Channel top-up (VPS timer)
     ├── daily-check.mjs       # Read-only check of the live instance
     ├── health-watch.mjs      # Daily check → Discord on status change
+    ├── bot-replies.mjs       # @tagcaster replies to tagged casts; drafts unless --live
+    ├── bot/                  # The bot's rules (logic.mjs), voice (voice.md) and hard casts
     ├── setup-v2-channel.mjs  # v2 channel setup, plan then --execute (tagcaster-qg3)
     └── deploy-flyio.sh # Fly.io deploy
 ```
@@ -239,6 +242,10 @@ Guard: if `public.tag_jobs` exists but `drizzle.__drizzle_migrations` does not, 
    - Claims PENDING jobs (not deferred ones), drops hidden casts (below), resolves taggers and usernames, builds each record's target data, plans one request per tagger within the channel's limits and the fee ceiling, signs, persists, broadcasts, waits for the receipt.
 3. A consumed request (receipt, the channel's `requestHashConsumed`, or a `RequestHashAlreadyConsumed` revert) marks its jobs CONFIRMED.
 4. An open request for another channel or request version (one left on the 2026-11-25 contracts) is never driven: the submitter pauses with `ForeignOpenRequest` (`foreignRequestError` in `src/submitter/submitter.ts`).
+
+### The bot's own casts
+
+`CastProcessor` queues nothing for casts by @tagcaster (`TAGCASTER_BOT_FID` in `src/utils/constants.ts`): its replies name hashtags and are not tagging (`tagcaster-iuh`).
 
 ### Hidden casts
 
