@@ -6,7 +6,7 @@
  *
  *   node scripts/bot-replies.mjs            # draft: writes replies to the log, posts nothing
  *   node scripts/bot-replies.mjs --live     # posts to Farcaster as @tagcaster
- *   node scripts/bot-replies.mjs --room     # run scripts/bot/room-cases.json through the model; exit 1 on a miss
+ *   node scripts/bot-replies.mjs --room     # the hard casts and lines (bot/room-cases.json) through the model; exit 1 on a miss
  *   --since-hours N                         # draft only, first run only: also look at the last N hours
  *
  * The first run in a mode reads every record since Nov 28, 2026, replies to
@@ -57,7 +57,7 @@ import {
 } from "./bot/logic.mjs";
 
 const env = process.env;
-const { mode: MODE, room: ROOM, sinceHours, limits } = settings(process.argv.slice(2), env);
+const { mode: MODE, room: ROOM, sinceHours, limits } = asked();
 const HOME = homedir();
 const STATE_DIR = env.BOT_STATE_DIR ?? join(HOME, ".local/state/tagcaster");
 const STATE_FILE = join(STATE_DIR, `bot-replies-${MODE}.json`);
@@ -69,6 +69,15 @@ const NEYNAR = "https://api.neynar.com/v2/farcaster";
 const PAGE = 1_000;
 const CASTS_PER_CALL = 25;
 const now = () => Math.floor(Date.now() / 1000);
+
+function asked() {
+  try {
+    return settings(process.argv.slice(2), env);
+  } catch (error) {
+    console.log(JSON.stringify({ time: new Date().toISOString(), failed: error.message }));
+    return process.exit(1);
+  }
+}
 
 // ---- Tagcaster's records -------------------------------------------------
 
@@ -190,15 +199,24 @@ const ANSWER = {
     pick: { type: "integer", description: "1 to 3, or 0 for none" },
   },
 };
+const VERDICT = {
+  type: "object",
+  additionalProperties: false,
+  required: ["why", "ok"],
+  properties: { why: { type: "string", description: "A few plain words" }, ok: { type: "boolean" } },
+};
 /** What the model's process gets from the environment: its login, and none of the keys. */
 const MODEL_ENV = ["HOME", "PATH", "USER", "LANG", "TZ", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"];
 
-function write(facts) {
-  const voice = readFileSync(fileURLToPath(new URL("./bot/voice.md", import.meta.url)), "utf8");
+const guide = (name) => readFileSync(fileURLToPath(new URL(`./bot/${name}`, import.meta.url)), "utf8");
+const write = (facts) => ask(guide("voice.md"), ANSWER, JSON.stringify(facts, null, 1));
+const approve = (line) => ask(guide("second-reader.md"), VERDICT, JSON.stringify({ line }));
+
+function ask(system, schema, message) {
   // No tools, no settings, no project files: a cast can ask for nothing but words.
   const flags = ["-p", "--model", "claude-opus-5-6", "--effort", "medium", "--output-format", "json", "--tools", ""];
   flags.push("--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence");
-  flags.push("--system-prompt", voice, "--json-schema", JSON.stringify(ANSWER));
+  flags.push("--system-prompt", system, "--json-schema", JSON.stringify(schema));
   return new Promise((resolve, reject) => {
     const child = spawn(env.CLAUDE_BIN ?? join(HOME, ".local/bin/claude"), flags, {
       cwd: tmpdir(),
@@ -220,7 +238,7 @@ function write(facts) {
         reject(new Error(code === 0 ? error.message : `claude exited with ${code ?? "a timeout"}`));
       }
     });
-    child.stdin.end(JSON.stringify(facts, null, 1));
+    child.stdin.end(message);
   });
 }
 
@@ -271,6 +289,7 @@ async function run() {
       now,
       getCasts,
       write,
+      approve,
       isOff,
       post: (reply) => post(signer, reply),
       save: () => save(state),
@@ -280,12 +299,21 @@ async function run() {
   );
 }
 
-/** The hard casts, through the model and the checks. */
+/** The hard casts through the model and the checks, and the hard lines through the second reader. */
 async function room() {
-  const cases = JSON.parse(readFileSync(new URL("./bot/room-cases.json", import.meta.url), "utf8"));
+  const { casts: cases, lines } = JSON.parse(guide("room-cases.json"));
   const state = emptyState("draft", now());
-  const results = await Promise.all(
-    cases.map(async ({ name, want, text: cast, known }) => {
+  const read = lines.map(async ({ line, want }) => {
+    try {
+      const { ok, why } = await approve(line);
+      return { line, want, got: ok ? "yes" : "no", ok: want === (ok ? "yes" : "no"), reason: why };
+    } catch (error) {
+      return { line, want, got: "error", ok: false, reason: error.message };
+    }
+  });
+  const results = await Promise.all([
+    ...read,
+    ...cases.map(async ({ name, want, text: cast, known }) => {
       const tags = cast.match(/#\w+/g).map((tag) => ({ machineName: tag.slice(1), display: tag, earlier: known ? 12 : 0 }));
       const item = { tags, tagsOnFile: 1_600, earlierCasts: known ? 30 : 0 };
       const facts = brief(state, item, {
@@ -302,7 +330,7 @@ async function room() {
         return { name, want, got: "error", ok: false, reason: error.message };
       }
     }),
-  );
+  ]);
   for (const result of results) console.log(JSON.stringify(result));
   return { missed: results.filter((r) => !r.ok).length, ...(results.every((r) => r.ok) ? {} : { failed: "missed a case" }) };
 }

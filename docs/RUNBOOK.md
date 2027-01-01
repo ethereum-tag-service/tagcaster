@@ -198,8 +198,8 @@ node scripts/bot-replies.mjs --room                                 # the hard c
 
 - A person gets a reply to their first cast after launch that the bot finds fit to answer. Silence does not use up their turn. Every cast with a tag new to Tagcaster is also considered.
 - No reply: Neynar score below 0.5, a reply to that person in the last 24 hours, 15 replies in the last 24 hours, a cast posted before launch or more than 6 hours ago, an answer to the bot.
-- The model (`claude -p`, the VPS login) gets no tools and no keys. It writes the first sentence only, and that passes the checks in `problems()` before it is sent; a line that fails is silence. The invitation to follow is written by the code (`followSentence()`).
-- A reply is saved before it is sent, and never sent again after an unclear answer. Any failed send ends the run.
+- The model (`claude -p`, the VPS login) gets no tools and no keys. It writes the first sentence only, and that passes the checks in `problems()` and a second model call, which sees the line and not the cast (`scripts/bot/second-reader.md`), before it is sent; a line that fails is silence. The invitation to follow is written by the code (`followSentence()`).
+- A reply is saved before it is sent, and never sent again after an unclear answer. Any failed send ends the run. After an unclear answer nothing is sent for an hour, doubling each time it happens again (`"paused": true` in the run's line).
 - State and log: `~/.local/state/tagcaster/bot-replies-<mode>.json` and `.jsonl` (one line per decision, with the reason). Deleting the live state is a new launch: people already answered can be answered again.
 - The processor ignores casts by @tagcaster (`TAGCASTER_BOT_FID` in `src/utils/constants.ts`). A processor without this records the bot's replies as tagged casts.
 
@@ -210,7 +210,7 @@ tail -n 20 ~/.local/state/tagcaster/bot-replies-live.jsonl      # recent decisio
 
 `--live` posts. Going live needs owner approval, the processor deployed with the rule above, and a Neynar signer approved for @tagcaster in `~/.config/tagcaster/bot-signer.json` (`{"signer_uuid": "…"}`, mode 600), made with the same `NEYNAR_API_KEY`. The timer on the VPS runs it every 10 minutes (`~/.config/systemd/user/tagcaster-bot.{service,timer}`, not in this repo).
 
-After a change to `voice.md`, run `--room` and a draft run before the next live run.
+After a change to `voice.md` or `second-reader.md`, run `--room` and a draft run before the next live run.
 
 ## Balances
 

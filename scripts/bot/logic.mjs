@@ -18,8 +18,10 @@ export const OVERLAP = 3_600;
 const MAX_ATTEMPTS = 3;
 /** After this many silences in a day, a person's casts are only read when they bring a new tag. */
 const SILENCES_PER_DAY = 3;
-/** This many casts in a row without an answer: the model is down, not the cast. */
+/** This many casts in a row without an answer end the run: the model is probably down. */
 const MODEL_DOWN = 2;
+/** No sending for this long after an unclear answer; twice as long after each further one. */
+const SEND_PAUSE = 3_600;
 const MAX_LINE = 120;
 /** A normal Farcaster cast holds 320 bytes; longer ones are cut in the feed. */
 const MAX_BYTES = 320;
@@ -209,12 +211,15 @@ export function followSentence(state, line, tags) {
 }
 
 const SELLING =
-  /\b(airdrop|claim|free|win|winner|winning|won|buy|buyer|sell|token|coin|mint|reward|bonus|bonuse|referral|invest|investment|profit|giveaway|presale|discount|earn|crypto|wallet)(s|ed|ing)?\b/i;
+  /\b(airdrop|claim|free|win|winner|winning|won(?!['’]t)|buy|buyer|sell|token|coin|mint|reward|bonus|bonuse|referral|invest|investment|profit|giveaway|prize|gift|presale|discount|earn|crypto|wallet|cash|money|eth|btc|sol|usdc|usdt)(s|ed|ing)?\b/i;
+/** The line is an entry. It asks nothing of anyone; the invitation to follow is the code's. */
+const ASKING = /\b(follow|send|dm|visit|join|click|tap|subscribe|donate|tip|vote|share|recast|contact|message)(s|ed|ing|er|ers)?\b/i;
 const CLAIM =
-  /\b(first|opened|opening|opens|started|starts|new|newly|debuts?|begun|began|begins|inaugural|earliest|original|founded|only|sole|never before)\b/gi;
-/** "First <one of these>" is about the person; about a tag, "first" goes with a tag or a word of the second list. */
-const PERSONS_FIRST = /^(hashtags?|tags?|entry|cast|record|filing)$/i;
+  /\b(first|1st|opened|opening|opens|started|starts|new|newly|debut|debuts|debuted|begun|began|begins|inaugural|earliest|original|originated|founded|coined|invented|pioneered|introduced|launched|only|sole|never before)\b/gi;
+/** What may follow "first" when it is about a new tag. */
 const TAGS_FIRST = /^(#.*|on|by|use|used|mention|mentioned|filed|seen|recorded|noted|opened|time)$/i;
+/** Words of the record itself: a cast that says "first on" or "new tag" proves nothing about the record. */
+const RECORD = /^(hashtags?|tags?|entry|entries|cast|casts|record|records|filing|file)$/i;
 
 /** Words that say something is a first when the facts (or the cast itself) don't. */
 function untrueFirsts(line, facts) {
@@ -226,10 +231,11 @@ function untrueFirsts(line, facts) {
   const bad = [];
   for (const found of line.matchAll(CLAIM)) {
     const next = line.slice(found.index + found[0].length).match(/^\s+(#?[\p{L}\p{N}'’-]+)/u)?.[1] ?? "";
-    const isFirst = fold(found[0]) === "first";
+    const isFirst = /^(first|1st)$/i.test(found[0]);
+    const rest = line.slice(found.index + found[0].length);
     let ok;
-    if (isFirst && PERSONS_FIRST.test(next)) ok = facts.facts.first_cast_on_file_from_this_person;
-    else if (next && !next.startsWith("#") && said.includes(words(`${found[0]} ${next}`))) ok = true; // "my first post"
+    if (isFirst && /^ hashtag( on file)? from @/i.test(rest)) ok = facts.facts.first_cast_on_file_from_this_person;
+    else if (next && !TAGS_FIRST.test(next) && !RECORD.test(next) && said.includes(words(`${found[0]} ${next}`))) ok = true; // "my first post"
     else ok = allNew && (!isFirst || TAGS_FIRST.test(next));
     if (!ok) bad.push(`not true: ${found[0]} ${next}`.trim());
   }
@@ -266,6 +272,7 @@ export function problems(line, facts) {
   if (/\S\.\p{L}{2,}|\s\.\s*\p{L}|\bdot\b|[．。｡․]|:\/|\/\p{L}|\bwww\b/iu.test(plain)) bad.push("link");
   if (/\$|\b0x|\S{30,}|\d{6,}/i.test(plain)) bad.push("ticker, address or code");
   if (SELLING.test(plain)) bad.push("selling");
+  if (ASKING.test(plain)) bad.push("asks for something");
   if (/\bwill\b|['’]ll\b|\bpromise|\bguarantee|\bnotif|\balert|\blet you know\b/i.test(plain)) bad.push("promise");
   if (/\b(we|our|us)\b/i.test(plain)) bad.push("says we");
   if (/\bon-?chain\b|\bblockchain\b/i.test(plain)) bad.push("onchain");
@@ -296,6 +303,7 @@ export function readAnswer(answer) {
  *   now()            unix seconds
  *   getCasts(hashes) Map hash → Neynar cast; a cast that is gone is left out. Throws on an outage.
  *   write(brief)     the model's answer. Throws when there is none.
+ *   approve(line)    → { ok, why }: a second model call that sees the line and not the cast. Throws when there is none.
  *   post(reply)      → { hash }; throws an error with `.refused` when Farcaster surely did not take it
  *   save()           persist the state
  *   log(entry)       one decision
@@ -327,9 +335,12 @@ export async function work(state, deps, limits) {
   };
 
   for (const item of [...state.queue]) if (deps.now() - item.at > limits.maxAge) close(item, undefined, "skipped", "too old");
+  if (state.mode === "live" && deps.now() < sendingResumes(state)) return { ...counts, waiting: state.queue.length, paused: true };
   const casts = state.queue.length ? await deps.getCasts(state.queue.map((item) => item.hash)) : new Map();
 
   let unanswered = [];
+  let inARow = 0;
+  let answered = false;
   for (const item of [...state.queue]) {
     if (deps.isOff()) {
       off = true;
@@ -349,24 +360,29 @@ export async function work(state, deps, limits) {
 
     const facts = brief(state, item, cast);
     let answer;
+    let bad;
     try {
       answer = readAnswer(await deps.write(facts));
+      bad = answer.silent ? [] : problems(answer.line, facts);
+      if (!answer.silent && !bad.length) {
+        const second = await deps.approve(answer.line);
+        if (second?.ok !== true) bad.push(`the second reader: ${second?.why || "no clear yes"}`);
+      }
     } catch (error) {
       failed = `the model gave no answer: ${error.message}`;
       unanswered.push([item, cast]);
-      if (unanswered.length >= MODEL_DOWN) break;
+      inARow += 1;
+      if (inARow >= MODEL_DOWN) break;
       continue;
     }
-    // The model answers others, so it is the cast: that counts. An outage does not.
-    for (const [other, otherCast] of unanswered) retry(other, otherCast, "the model gave no answer");
-    unanswered = [];
+    answered = true;
+    inARow = 0;
     if (answer.silent) {
       close(item, cast, "silent", answer.reason);
       continue;
     }
     const { tag, wording, follow } = followSentence(state, answer.line, item.tags);
     const text = `${answer.line}\n\n${follow}`;
-    const bad = problems(answer.line, facts);
     if (new TextEncoder().encode(text).length > MAX_BYTES) bad.push("over 320 bytes");
     if (bad.length) {
       close(item, cast, "silent", `failed the checks: ${bad.join("; ")}`, { text });
@@ -405,8 +421,23 @@ export async function work(state, deps, limits) {
     // Whatever stopped this one would use up the next person's turn too.
     if (reply.status === "refused" || reply.status === "unknown") break;
   }
+  for (const [item, cast] of unanswered) {
+    // The model answered others in this run, so it is the cast: that counts. An outage does not.
+    if (answered) retry(item, cast, "the model gave no answer");
+  }
+  // Next time the others go first: two casts the model chokes on must not hold up the rest.
+  const stuck = new Set(unanswered.map(([item]) => item));
+  state.queue = [...state.queue.filter((item) => !stuck.has(item)), ...state.queue.filter((item) => stuck.has(item))];
+  if (stuck.size) deps.save();
   counts.waiting = state.queue.length;
   return { ...counts, ...(off ? { off } : {}), ...(failed ? { failed } : {}) };
+}
+
+/** When sending may go on after answers that left it open whether a reply went out. */
+function sendingResumes(state) {
+  const tried = state.replies.filter((r) => r.status !== "refused");
+  const unclear = tried.length - 1 - tried.findLastIndex((r) => r.status !== "unknown");
+  return unclear > 0 ? tried.at(-1).at + SEND_PAUSE * 2 ** (unclear - 1) : 0;
 }
 
 function skipReason(state, item, cast, isNew, now, limits) {

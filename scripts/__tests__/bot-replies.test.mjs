@@ -63,6 +63,7 @@ function bot({ mode = "live", history = [], answer, limits = {}, casts = {} } = 
     now: () => clock.now,
     getCasts: vi.fn(async (hashes) => new Map(hashes.filter((h) => known.has(h)).map((h) => [h, known.get(h)]))),
     write: vi.fn(async (facts) => (answer ? answer(facts) : reply(facts.facts.tags[0].tag))),
+    approve: vi.fn(async () => ({ ok: true, why: "" })),
     post: vi.fn(async (r) => {
       posted.push({ ...r });
       return { hash: `0xreply${posted.length}` };
@@ -265,6 +266,10 @@ describe("sending", () => {
     expect(b.deps.post).toHaveBeenCalledTimes(1);
     expect(b.state.replies.map((x) => x.status)).toEqual(["unknown"]);
     b.deps.post = vi.fn(async () => ({ hash: "0xok" }));
+    b.clock.now += 3_599;
+    expect(await work(b.state, b.deps, LIMITS)).toMatchObject({ paused: true, waiting: 1 });
+    expect(b.deps.post).not.toHaveBeenCalled();
+    b.clock.now += 1;
     await work(b.state, b.deps, LIMITS);
     expect(b.deps.post.mock.calls.map(([x]) => x.fid)).toEqual([2]);
 
@@ -273,9 +278,27 @@ describe("sending", () => {
     died.known.set(r.hash, castFor(r));
     died.state.replies.push({ cast: r.hash, fid: 1, tagger: "u1", at: T0, text: "x", status: "sending" });
     settleInterrupted(died.state);
+    died.clock.now += 3_600;
     await work(died.state, died.deps, LIMITS);
     expect(died.posted).toHaveLength(0);
     expect(died.log[0].reason).toBe("already replied to this cast");
+  });
+
+  it("the pause doubles while answers stay unclear, and ends with one that is clear", async () => {
+    const b = bot({ limits: { maxAge: 30 * DAY } });
+    const limits = { ...LIMITS, maxAge: 30 * DAY };
+    b.deps.post = vi.fn(async () => {
+      throw new Error("HTTP 500");
+    });
+    await b.see(...[1, 2, 3, 4, 5].map((i) => record(`u${i}`, [`tag${i}`])));
+    for (const hours of [1, 2, 4]) {
+      b.clock.now += hours * 3_600 - 1;
+      expect(await work(b.state, b.deps, limits)).toMatchObject({ paused: true });
+      b.clock.now += 1;
+      if (hours === 4) b.deps.post = vi.fn(async () => ({ hash: "0xok" }));
+      expect(await work(b.state, b.deps, limits)).not.toHaveProperty("paused");
+    }
+    expect(b.state.replies.map((r) => r.status)).toEqual(["unknown", "unknown", "unknown", "sent", "sent"]);
   });
 
   it("a refused reply stops the run, is tried again, and is given up after three", async () => {
@@ -314,14 +337,28 @@ describe("sending", () => {
     for (let i = 0; i < 5; i += 1) await work(b.state, b.deps, LIMITS);
     expect(b.state.queue.map((i) => i.attempts)).toEqual([0, 0, 0]);
 
-    stuck.delete("#two");
     stuck.delete("#three");
-    expect(await work(b.state, b.deps, LIMITS)).toMatchObject({ replied: 2, waiting: 1 });
-    expect(b.state.queue[0].attempts).toBe(1);
-    await b.see(record("u4", ["four"]));
-    await b.see(record("u5", ["five"]));
+    // The two that stay stuck are in front; they go to the back and the others get their turn.
+    expect(await b.see(record("u4", ["four"]))).toMatchObject({ replied: 0, waiting: 4 });
+    expect(await work(b.state, b.deps, LIMITS)).toMatchObject({ replied: 2, waiting: 2 });
+    expect(b.posted.map((p) => p.tagger)).toEqual(["u3", "u4"]);
+    for (const i of [5, 6, 7, 8]) await b.see(record(`u${i}`, [`tag${i}`]));
+    expect(b.posted.map((p) => p.tagger)).toEqual(["u3", "u4", "u5", "u6", "u7", "u8"]);
     expect(b.state.queue).toEqual([]);
     expect(b.log.find((l) => l.user === "u1").reason).toBe("the model gave no answer");
+  });
+
+  it.each([
+    ["says no", async () => ({ ok: false, why: "asks for money" }), { silent: 1, waiting: 0 }],
+    ["says nothing clear", async () => ({}), { silent: 1, waiting: 0 }],
+    ["cannot be reached", async () => Promise.reject(new Error("down")), { silent: 0, waiting: 1 }],
+  ])("nothing goes out when the second reader %s", async (_name, approve, counts) => {
+    const b = bot();
+    b.deps.approve = vi.fn(approve);
+    expect(await b.see(record("u1", ["one"]))).toMatchObject({ replied: 0, ...counts });
+    // It gets the line and nothing of the cast.
+    expect(b.deps.approve.mock.calls).toEqual([["#one. Noted."]]);
+    expect(b.posted).toEqual([]);
   });
 
   it("a cast that is gone is looked for three times", async () => {
@@ -426,6 +463,7 @@ describe("the checks", () => {
     ];
     for (const [line, tag, handle, cast] of ok) expect(problems(line, facts({ tags: [[tag, 0]], handle, text: cast }))).toEqual([]);
     expect(problems("#scarf. Filed by @sam.eth. Contents: 4 metres of it.", facts(KNOWN))).toEqual([]);
+    expect(problems("#scarf. One drawer that won't close.", facts(KNOWN))).toEqual([]);
   });
 
   it("the date is the cast's own", () => {
@@ -444,6 +482,13 @@ describe("the checks", () => {
     ["a first post the cast does not claim", "First post, one hashtag. #scarf", {}],
     ["the known tag beside a new one", "#scarf. Opened by @sam.eth.", { tags: [["#scarf", 3], ["#wool", 0]] }],
     ["no tag at all", "Opened by @sam.eth.", {}],
+    ["a known tag, in the cast's words", "#scarf, first on file.", { ...KNOWN, text: "I was first on the scene #scarf" }],
+    ["a known tag, in the cast's words", "#scarf. Opened by @sam.eth.", { ...KNOWN, text: "opened by mistake #scarf" }],
+    ["a known tag, in the cast's words", "#scarf. A new tag.", { ...KNOWN, text: "new tag #scarf" }],
+    ["a known tag from a new person", "#scarf. First entry.", { ...KNOWN, first: true }],
+    ["a known tag from a new person", "#scarf. First cast on file.", { ...KNOWN, first: true }],
+    ["a known tag", "#scarf debuted today.", KNOWN],
+    ["a known tag", "#scarf, coined by @sam.eth.", KNOWN],
     ["more than the record", "First #scarf on Farcaster.", {}],
     ["more than the record", "First #scarf ever.", {}],
   ])("refuse an untrue first: %s, %s", (_name, line, given) => {
@@ -469,6 +514,10 @@ describe("the checks", () => {
     ["an airdrop", "#scarf. Airdrop open."],
     ["something free", "#scarf. Free wool."],
     ["a promise", "#scarf. It will return."],
+    ["asking for money", "#scarf. Filed by @sam.eth. Send ETH to @sam.eth."],
+    ["asking for followers", "#scarf. Follow @sam.eth for more."],
+    ["a prize", "#scarf. Prizes for everyone."],
+    ["a currency", "#scarf. USDC for every reader."],
     ["a made-up number", "#scarf. 7 metres."],
     ["excitement", "#scarf!"],
     ["emoji", "#scarf 🧣"],
