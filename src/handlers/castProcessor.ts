@@ -10,6 +10,7 @@ import { HubEventType, isCastAddMessage } from "@farcaster/hub-nodejs";
 import { getTagJobStore } from "../stores/index.js";
 import type { ExtractedHashtag } from "../types/index.js";
 import { clipCastText } from "../utils/castText.js";
+import { TAGCASTER_BOT_FID } from "../utils/constants.js";
 import { extractHashtags, hasHashtags } from "../utils/hashtagExtractor.js";
 import { getComponentLogger } from "../utils/logger.js";
 
@@ -101,6 +102,11 @@ export class CastProcessor {
   private async processCast(message: CastAddMessage): Promise<void> {
     const data = message.data;
     if (!data || !data.castAddBody) {
+      return;
+    }
+
+    // @tagcaster's own replies name hashtags. They are not tagging (tagcaster-iuh).
+    if (data.fid === TAGCASTER_BOT_FID) {
       return;
     }
 

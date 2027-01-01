@@ -187,6 +187,31 @@ To test a branch:
 3. Open https://farcaster.xyz/~/developers/mini-apps/preview?url=https://dev.tagcaster.app/mini while logged in to Farcaster. The manifest and embed checkers are at `/~/developers/mini-apps/manifest` and `/~/developers/mini-apps/embed`.
 4. Adding the app and notifications work only once `dev.tagcaster.app` is signed (its own association, made at https://farcaster.xyz/~/developers/new).
 
+## Bot replies
+
+`scripts/bot-replies.mjs` replies to tagged casts as @tagcaster (fid 3359686). Rules: `scripts/bot/logic.mjs`. Voice: `scripts/bot/voice.md`.
+
+```bash
+with-secrets ets -- node scripts/bot-replies.mjs --since-hours 24   # draft: first run only, posts nothing
+node scripts/bot-replies.mjs --room                                 # the hard casts, through the model; exit 1 on a miss
+```
+
+- A person gets a reply to their first cast after launch that the bot finds fit to answer. Silence does not use up their turn. Every cast with a tag new to Tagcaster is also considered.
+- No reply: Neynar score below 0.5, a reply to that person in the last 24 hours, 15 replies in the last 24 hours, a cast older than 6 hours, an answer to the bot.
+- The model (`claude -p`, the VPS login) gets no tools and no keys. Every line passes the checks in `problems()` before it is sent; a line that fails is silence.
+- A reply is saved before it is sent, and never sent again after an unclear answer.
+- State and log: `~/.local/state/tagcaster/bot-replies-<mode>.json` and `.jsonl` (one line per decision, with the reason). Deleting the live state is a new launch: people already answered can be answered again.
+- The processor ignores casts by @tagcaster (`TAGCASTER_BOT_FID` in `src/utils/constants.ts`). A processor without this records the bot's replies as tagged casts.
+
+```bash
+touch ~/.local/state/tagcaster/bot-off                          # stop now; checked before every reply
+tail -n 20 ~/.local/state/tagcaster/bot-replies-live.jsonl      # recent decisions
+```
+
+`--live` posts. Going live needs owner approval, the processor deployed with the rule above, and a Neynar signer approved for @tagcaster in `~/.config/tagcaster/bot-signer.json` (`{"signer_uuid": "…"}`, mode 600), made with the same `NEYNAR_API_KEY`. The timer on the VPS runs it every 10 minutes (`~/.config/systemd/user/tagcaster-bot.{service,timer}`, not in this repo).
+
+After a change to `voice.md`, run `--room` and a draft run before the next live run.
+
 ## Balances
 
 | Wallet | Pays | Refilled by |

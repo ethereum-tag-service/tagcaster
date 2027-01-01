@@ -10,18 +10,19 @@ vi.mock("@farcaster/hub-nodejs", () => ({
   isCastAddMessage: () => true,
 }));
 
+import { TAGCASTER_BOT_FID } from "../../utils/constants.js";
 import { CastProcessor, farcasterToUnixTimestamp } from "../castProcessor.js";
 
 // Farcaster time: seconds since 2021-01-01T00:00:00Z.
 const FC_TIMESTAMP = 186_669_296;
 
-function castEvent(hashByte: number, text: string) {
+function castEvent(hashByte: number, text: string, fid = 7) {
   return {
     type: 1,
     mergeMessageBody: {
       message: {
         hash: new Uint8Array(20).fill(hashByte),
-        data: { fid: 7, timestamp: FC_TIMESTAMP, castAddBody: { text } },
+        data: { fid, timestamp: FC_TIMESTAMP, castAddBody: { text } },
       },
     },
   } as never;
@@ -58,5 +59,23 @@ describe("CastProcessor: what a queued job carries for target data", () => {
     await new CastProcessor({}).processEvent(castEvent(0xcc, "zebra-quartz-text #ets"));
     const logged = JSON.stringify(Object.values(loggerMock).flatMap((fn) => fn.mock.calls));
     expect(logged).not.toContain("zebra-quartz");
+  });
+});
+
+describe("CastProcessor: the bot's own casts (tagcaster-iuh)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("queues nothing for a cast by @tagcaster, and still counts the event", async () => {
+    const onEventProcessed = vi.fn();
+    const processor = new CastProcessor({}, { onEventProcessed });
+
+    await processor.processEvent(castEvent(0xdd, "First #ets on file.", TAGCASTER_BOT_FID));
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(onEventProcessed).toHaveBeenCalledTimes(1);
+
+    await processor.processEvent(castEvent(0xee, "First #ets on file.", TAGCASTER_BOT_FID + 1));
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 });

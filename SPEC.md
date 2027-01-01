@@ -25,6 +25,7 @@ A Farcaster app built on ETS: writes each hashtagged cast to ETS as a tagging re
 **Farcaster listener**
 - Subscribes to the hub (`MERGE_MESSAGE`), resuming with `fromId` from `hub_cursor`
 - Enqueues each cast with hashtags in `tag_jobs` (cast hash, fid, tags, the cast text normalized and clipped to 101 characters, or 102 when the 101st is a space, the cast timestamp); the tagger and username are resolved later
+- Enqueues nothing for casts by @tagcaster itself (`TAGCASTER_BOT_FID`): the bot's replies name hashtags and are not tagging
 
 **Direct submitter** (`src/submitter/`, one supervised loop)
 - Checks each claimed cast against the Farcaster app API before signing (`TAGCASTER_SKIP_HIDDEN_CASTS`, see Hidden casts)
