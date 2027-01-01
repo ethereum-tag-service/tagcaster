@@ -9,6 +9,8 @@
  * A cast that is both gets one reply.
  */
 
+import { parseArgs } from "node:util";
+
 export const BOT_FID = 3359686;
 export const DAY = 86_400;
 /** Records are read again this far back; the ones already counted are in `seen`. */
@@ -16,8 +18,9 @@ export const OVERLAP = 3_600;
 const MAX_ATTEMPTS = 3;
 /** After this many silences in a day, a person's casts are only read when they bring a new tag. */
 const SILENCES_PER_DAY = 3;
+/** This many casts in a row without an answer: the model is down, not the cast. */
+const MODEL_DOWN = 2;
 const MAX_LINE = 120;
-const MAX_FOLLOW = 120;
 /** A normal Farcaster cast holds 320 bytes; longer ones are cut in the feed. */
 const MAX_BYTES = 320;
 const KEEP_REPLIES_RECENT = 15;
@@ -25,9 +28,66 @@ const KEEP_REPLIES_RECENT = 15;
 /** Statuses that may have reached Farcaster (or stand for a reply, in draft mode). */
 const COUNTS = new Set(["sending", "sent", "unknown", "draft"]);
 
-export function emptyState(mode, now) {
-  return { version: 1, mode, launchedAt: now, cursor: 0, tags: {}, taggers: {}, seen: {}, queue: [], replies: [], silences: [] };
+/** What the command line and the environment ask for. Nothing is posted without --live. */
+export function settings(argv, env) {
+  const { values } = parseArgs({
+    args: argv,
+    options: { live: { type: "boolean" }, room: { type: "boolean" }, "since-hours": { type: "string" } },
+  });
+  const sinceHours = count("--since-hours", values["since-hours"] ?? 0);
+  if (sinceHours && values.live) throw new Error("--since-hours is for drafts: live replies start at launch");
+  return {
+    mode: values.live === true ? "live" : "draft",
+    room: values.room === true,
+    sinceHours,
+    limits: {
+      minScore: count("BOT_MIN_SCORE", env.BOT_MIN_SCORE ?? 0.5),
+      perDay: count("BOT_MAX_PER_DAY", env.BOT_MAX_PER_DAY ?? 15),
+      maxAge: Math.max(6, sinceHours + 1) * 3_600,
+      skipFids: (env.BOT_SKIP_FIDS ?? "").split(",").filter((fid) => fid.trim()).map((fid) => count("BOT_SKIP_FIDS", fid)),
+      feedBase: "https://tagcaster.app",
+    },
+  };
 }
+
+function count(name, raw) {
+  const value = Number(raw);
+  if (raw === "" || !Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number, 0 or more`);
+  return value;
+}
+
+/** Whether an HTTP status means Farcaster surely did not take a cast. 408 and 499 ran out of time on the way. */
+export function surelyRefused(status) {
+  return status >= 400 && status < 500 && status !== 408 && status !== 499;
+}
+
+/** `startsAt`: casts posted before it are never answered. */
+export function emptyState(mode, now, startsAt = now) {
+  return {
+    version: 1,
+    mode,
+    launchedAt: now,
+    startsAt,
+    cursor: 0,
+    tags: {},
+    taggers: {},
+    seen: {},
+    queue: [],
+    replies: [],
+    silences: [],
+  };
+}
+
+/** The first run: everything on file is counted and nothing queued, but for a draft's last hours. */
+export function launch({ mode, now, sinceHours, records }) {
+  const state = emptyState(mode, now, now - sinceHours * 3_600);
+  const isBefore = (record) => sinceHours === 0 || record.timestamp < state.startsAt;
+  ingest(state, records.filter(isBefore), { queue: false });
+  ingest(state, records.filter((record) => !isBefore(record)), { queue: true });
+  return state;
+}
+
+const CAST_HASH = /^0x[0-9a-f]{40}$/;
 
 /**
  * Count records into the state, oldest first. With `queue`, a record that uses
@@ -44,7 +104,7 @@ export function ingest(state, records, { queue }) {
     const tags = record.tags.map((tag) => ({ ...tag, earlier: state.tags[tag.machineName] ?? 0 }));
     state.taggers[record.tagger] = earlierCasts + 1;
     for (const tag of tags) state.tags[tag.machineName] = tag.earlier + 1;
-    if (!queue) continue;
+    if (!queue || !CAST_HASH.test(record.hash ?? "")) continue;
     const isNew = tags.some((tag) => tag.earlier === 0);
     if (!isNew && hasReply(state, { tagger: record.tagger })) continue;
     state.queue.push({
@@ -87,21 +147,25 @@ function attachment(embed) {
   return `a link: ${embed.metadata?.html?.ogTitle ?? embed.url}`.slice(0, 200);
 }
 
+const postedAt = (cast) => Date.parse(cast.timestamp) / 1_000;
+
 /** What the model gets for one cast. */
 export function brief(state, item, cast) {
   const username = cast.author.username;
+  // Someone answered before may tag from another address: not a first then.
+  const isFirst = item.earlierCasts === 0 && !hasReply(state, { fid: cast.author.fid });
   return {
     facts: {
-      date: new Date(item.at * 1000).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" }),
+      date: new Date(postedAt(cast) * 1_000).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" }),
       tags: item.tags.map((tag) => ({ tag: tag.display, new: tag.earlier === 0, earlier_casts: tag.earlier })),
       tags_on_file_before_this_cast: item.tagsOnFile,
-      first_cast_on_file_from_this_person: item.earlierCasts === 0,
+      first_cast_on_file_from_this_person: isFirst,
       earlier_casts_from_this_person: item.earlierCasts,
     },
     recent_replies: state.replies
       .filter((r) => COUNTS.has(r.status))
       .slice(-KEEP_REPLIES_RECENT)
-      .map((r) => r.text),
+      .map((r) => r.text.split("\n")[0]),
     cast: {
       handle: username && HANDLE.test(username) ? `@${username}` : null,
       display_name: cast.author.display_name ?? null,
@@ -115,48 +179,96 @@ export function brief(state, item, cast) {
 }
 
 const TAG = /#[^\s#.,:;!?"'“”‘’()]+/gu;
+const HANDLES = /@[\w.-]+/g;
 const fold = (text) => text.toLowerCase();
 
-/** The cast's tag named first in `text`, or undefined. */
-export function namedTag(text, tags) {
-  for (const found of text.match(TAG) ?? []) {
-    const tag = tags.find((t) => fold(t.display) === fold(found));
-    if (tag) return tag;
+const WORDINGS = [
+  (tag) => `You can follow the ${tag} feed on Tagcaster:`,
+  (tag) => `${tag} has a feed you can follow on Tagcaster:`,
+  (tag) => `The ${tag} feed is on Tagcaster, and can be followed:`,
+  (tag) => `New ${tag} casts can be followed as a feed on Tagcaster:`,
+  (tag) => `Follow ${tag} on Tagcaster and new casts with it go in your Following feed:`,
+  // For a new tag only.
+  (tag) => `${tag} now has a feed on Tagcaster, which you can follow here:`,
+  (tag) => `${tag} now has a feed of its own, which you can follow on Tagcaster:`,
+];
+const FOR_ANY_TAG = 5;
+
+/**
+ * The second sentence: an invitation to follow the tag the line names. Written
+ * here and not by the model, so a cast has no say in it. The wording used
+ * longest ago comes next.
+ */
+export function followSentence(state, line, tags) {
+  const named = (line.match(TAG) ?? []).map((found) => tags.find((t) => fold(t.display) === fold(found)));
+  const tag = named.find(Boolean) ?? tags.find((t) => t.earlier === 0) ?? tags[0];
+  const choices = [...WORDINGS.keys()].slice(0, tag.earlier === 0 ? WORDINGS.length : FOR_ANY_TAG);
+  const lastUse = (wording) => state.replies.findLastIndex((r) => r.wording === wording);
+  const wording = choices.reduce((best, next) => (lastUse(next) < lastUse(best) ? next : best));
+  return { tag, wording, follow: WORDINGS[wording](tag.display) };
+}
+
+const SELLING =
+  /\b(airdrop|claim|free|win|winner|winning|won|buy|buyer|sell|token|coin|mint|reward|bonus|bonuse|referral|invest|investment|profit|giveaway|presale|discount|earn|crypto|wallet)(s|ed|ing)?\b/i;
+const CLAIM =
+  /\b(first|opened|opening|opens|started|starts|new|newly|debuts?|begun|began|begins|inaugural|earliest|original|founded|only|sole|never before)\b/gi;
+/** "First <one of these>" is about the person; about a tag, "first" goes with a tag or a word of the second list. */
+const PERSONS_FIRST = /^(hashtags?|tags?|entry|cast|record|filing)$/i;
+const TAGS_FIRST = /^(#.*|on|by|use|used|mention|mentioned|filed|seen|recorded|noted|opened|time)$/i;
+
+/** Words that say something is a first when the facts (or the cast itself) don't. */
+function untrueFirsts(line, facts) {
+  const tags = facts.facts.tags;
+  const named = (line.match(TAG) ?? []).map((found) => tags.find((t) => fold(t.tag) === fold(found)));
+  const allNew = named.length > 0 && named.every((t) => t?.new);
+  const words = (text) => ` ${(fold(text).match(/[\p{L}\p{N}'’-]+/gu) ?? []).join(" ")} `;
+  const said = words(facts.cast.text);
+  const bad = [];
+  for (const found of line.matchAll(CLAIM)) {
+    const next = line.slice(found.index + found[0].length).match(/^\s+(#?[\p{L}\p{N}'’-]+)/u)?.[1] ?? "";
+    const isFirst = fold(found[0]) === "first";
+    let ok;
+    if (isFirst && PERSONS_FIRST.test(next)) ok = facts.facts.first_cast_on_file_from_this_person;
+    else if (next && !next.startsWith("#") && said.includes(words(`${found[0]} ${next}`))) ok = true; // "my first post"
+    else ok = allNew && (!isFirst || TAGS_FIRST.test(next));
+    if (!ok) bad.push(`not true: ${found[0]} ${next}`.trim());
   }
-  return undefined;
+  if (/\b(second|third|fourth|fifth|\d+(st|nd|rd|th))\b[^.]*\bon file\b/i.test(line)) bad.push("counts the record in words");
+  if (/\bon farcaster\b|\bever\b/i.test(line)) bad.push("claims more than the record");
+  return bad;
 }
 
 /**
- * Everything wrong with a reply, as short words; empty when it may go out.
- * The model read a stranger's text, so nothing it wrote is taken on trust.
+ * Everything wrong with a line, as short words; empty when it may go out. The
+ * model read a stranger's text, so nothing it wrote is taken on trust. When in
+ * doubt a line is refused: silence costs nothing.
  */
-export function problems(line, follow, facts) {
-  const bad = [];
-  const both = `${line} ${follow}`;
+export function problems(line, facts) {
+  if (!line.trim()) return ["empty"];
+  const bad = untrueFirsts(line, facts);
   const handle = facts.cast.handle;
-  const tags = facts.facts.tags;
-
-  if (!line.trim() || !follow.trim()) return ["empty"];
-  if (/[\r\n]/.test(both)) bad.push("line break");
-  if (line.length > MAX_LINE || follow.length > MAX_FOLLOW) bad.push("too long");
-  if (new TextEncoder().encode(replyText(line, follow)).length > MAX_BYTES) bad.push("over 320 bytes");
-
-  for (const found of both.match(TAG) ?? []) {
-    if (!tags.some((t) => fold(t.tag) === fold(found))) bad.push(`tag not in the cast: ${found}`);
-  }
-  for (const found of both.match(/@[\w.-]+/g) ?? []) {
-    if (!handle || fold(found.replace(/[.-]+$/, "")) !== fold(handle)) bad.push(`other handle: ${found}`);
-  }
+  if (/[\r\n]/.test(line)) bad.push("line break");
+  if (line.length > MAX_LINE) bad.push("too long");
   if (line.startsWith("@")) bad.push("opens with the handle");
 
-  // Without the tags and the handle, which may hold anything.
-  const plain = both.replace(TAG, " ").replace(/@[\w.-]+/g, " ");
+  for (const found of line.match(TAG) ?? []) {
+    if (!facts.facts.tags.some((t) => fold(t.tag) === fold(found))) bad.push(`tag not in the cast: ${found}`);
+  }
+  for (const found of line.match(HANDLES) ?? []) {
+    if (!handle || fold(found.replace(/[.-]+$/, "")) !== fold(handle)) bad.push(`other handle: ${found}`);
+  }
+
+  // "x" stands for the tags and the handle, which may hold anything.
+  const plain = line.replace(TAG, "x").replace(HANDLES, (found) => `x${found.match(/[.-]*$/)[0]}`);
+  if (/[@#]/.test(plain)) bad.push("stray @ or #");
+  if (/[^\P{L}\p{Script=Latin}]|[^\P{C}\r\n]|\p{Extended_Pictographic}/u.test(plain)) bad.push("emoji, hidden or foreign characters");
   if (/[!?！？]/.test(plain)) bad.push("exclamation or question");
-  if (/\p{Extended_Pictographic}/u.test(plain)) bad.push("emoji");
-  if (/https?:|www\.|\b[\w-]+\.(com|app|xyz|io|org|net|eth|ag|co|gg|link|fun)\b/i.test(plain)) bad.push("link");
+  if (/\S\.\p{L}{2,}|\s\.\s*\p{L}|\bdot\b|[．。｡․]|:\/|\/\p{L}|\bwww\b/iu.test(plain)) bad.push("link");
+  if (/\$|\b0x|\S{30,}|\d{6,}/i.test(plain)) bad.push("ticker, address or code");
+  if (SELLING.test(plain)) bad.push("selling");
+  if (/\bwill\b|['’]ll\b|\bpromise|\bguarantee|\bnotif|\balert|\blet you know\b/i.test(plain)) bad.push("promise");
   if (/\b(we|our|us)\b/i.test(plain)) bad.push("says we");
   if (/\bon-?chain\b|\bblockchain\b/i.test(plain)) bad.push("onchain");
-  if (/\bpages?\b/i.test(follow)) bad.push("calls a feed a page");
   if (/\bfiled under\b|\bI(['’]ve| have)? (now )?(filed|added|opened|started|tagged)\b/i.test(plain)) {
     bad.push("says the bot did the tagging");
   }
@@ -166,36 +278,17 @@ export function problems(line, follow, facts) {
   for (const found of plain.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+/g) ?? []) {
     if (!known.has(found)) bad.push(`number not in the facts: ${found}`);
   }
-
-  const anyNew = tags.some((t) => t.new);
-  for (const [, found] of both.matchAll(/\bfirst (#[^\s#.,:;!?"'“”‘’()]+)/giu)) {
-    if (!tags.some((t) => t.new && fold(t.tag) === fold(found))) bad.push(`not the first ${found}`);
-  }
-  if (!anyNew && /\b(opened|started|first (used|mentioned|filed))\b/i.test(line)) bad.push("the tag is not new");
-  if (!anyNew && !facts.facts.first_cast_on_file_from_this_person && /\bfirst\b/i.test(line)) bad.push("nothing is a first");
-  if (!facts.facts.first_cast_on_file_from_this_person && /\bfirst (hashtag|cast|entry)\b/i.test(line)) {
-    bad.push("not this person's first");
-  }
-  if (/first ever|first on farcaster/i.test(both)) bad.push("claims more than the record");
-
-  if (!/\bfollow/i.test(follow)) bad.push("no invitation to follow");
-  if (!(follow.match(TAG) ?? []).length) bad.push("the follow sentence names no tag");
-  if (/let you know|tell you|notif|alert/i.test(follow)) bad.push("promises alerts");
   return bad;
-}
-
-export function replyText(line, follow) {
-  return `${line.trim()}\n\n${follow.trim()}`;
 }
 
 /** The model's answer in the shape the code needs, or an error. */
 export function readAnswer(answer) {
-  const { decision, reason, candidates, pick, follow } = answer ?? {};
+  const { decision, reason, candidates, pick } = answer ?? {};
   if (decision !== "silent" && decision !== "reply") throw new Error("the answer has no decision");
   const why = typeof reason === "string" ? reason : "";
   const line = decision === "reply" && Number.isInteger(pick) && pick >= 1 ? candidates?.[pick - 1] : undefined;
-  if (typeof line !== "string" || typeof follow !== "string") return { silent: true, reason: why || "no candidate was good enough" };
-  return { silent: false, reason: why, line, follow };
+  if (typeof line !== "string") return { silent: true, reason: why || "no candidate was good enough" };
+  return { silent: false, reason: why, line: line.trim() };
 }
 
 /**
@@ -215,44 +308,42 @@ export async function work(state, deps, limits) {
   const counts = { replied: 0, silent: 0, skipped: 0, waiting: 0 };
   let failed;
   let off = false;
+
+  const close = (item, cast, result, reason, more = {}) => {
+    const person = { fid: cast?.author?.fid, user: cast?.author?.username };
+    state.queue = state.queue.filter((other) => other !== item);
+    counts[result] += 1;
+    if (result === "silent") {
+      state.silences = state.silences.filter((s) => s.at > deps.now() - DAY);
+      state.silences.push({ fid: person.fid, at: deps.now() });
+    }
+    deps.save();
+    deps.log({ result, reason, cast: item.hash, ...person, tags: item.tags.map((t) => t.display), ...more });
+  };
+  const retry = (item, cast, reason) => {
+    item.attempts += 1;
+    if (item.attempts >= MAX_ATTEMPTS) close(item, cast, "skipped", reason);
+    else deps.save();
+  };
+
+  for (const item of [...state.queue]) if (deps.now() - item.at > limits.maxAge) close(item, undefined, "skipped", "too old");
   const casts = state.queue.length ? await deps.getCasts(state.queue.map((item) => item.hash)) : new Map();
 
+  let unanswered = [];
   for (const item of [...state.queue]) {
     if (deps.isOff()) {
       off = true;
       break;
     }
     const cast = casts.get(item.hash);
-    const person = { fid: cast?.author?.fid, user: cast?.author?.username };
-    const done = (result, reason, more = {}) => {
-      state.queue = state.queue.filter((other) => other !== item);
-      counts[result] += 1;
-      if (result === "silent") {
-        state.silences = state.silences.filter((s) => s.at > deps.now() - DAY);
-        state.silences.push({ fid: person.fid, at: deps.now() });
-      }
-      deps.save();
-      deps.log({ result, reason, cast: item.hash, ...person, tags: item.tags.map((t) => t.display), ...more });
-    };
-    const retry = (reason) => {
-      item.attempts += 1;
-      if (item.attempts >= MAX_ATTEMPTS) return done("skipped", reason);
-      deps.save();
-    };
-
-    const now = deps.now();
-    if (now - item.at > limits.maxAge) {
-      done("skipped", "too old");
-      continue;
-    }
     if (!cast) {
-      retry("the cast is gone");
+      retry(item, cast, "the cast is gone");
       continue;
     }
     const isNew = item.tags.some((tag) => tag.earlier === 0);
-    const reason = skipReason(state, item, cast, isNew, now, limits);
+    const reason = skipReason(state, item, cast, isNew, deps.now(), limits);
     if (reason) {
-      done("skipped", reason);
+      close(item, cast, "skipped", reason);
       continue;
     }
 
@@ -262,16 +353,23 @@ export async function work(state, deps, limits) {
       answer = readAnswer(await deps.write(facts));
     } catch (error) {
       failed = `the model gave no answer: ${error.message}`;
-      retry("the model gave no answer");
+      unanswered.push([item, cast]);
+      if (unanswered.length >= MODEL_DOWN) break;
       continue;
     }
+    // The model answers others, so it is the cast: that counts. An outage does not.
+    for (const [other, otherCast] of unanswered) retry(other, otherCast, "the model gave no answer");
+    unanswered = [];
     if (answer.silent) {
-      done("silent", answer.reason);
+      close(item, cast, "silent", answer.reason);
       continue;
     }
-    const bad = problems(answer.line, answer.follow, facts);
+    const { tag, wording, follow } = followSentence(state, answer.line, item.tags);
+    const text = `${answer.line}\n\n${follow}`;
+    const bad = problems(answer.line, facts);
+    if (new TextEncoder().encode(text).length > MAX_BYTES) bad.push("over 320 bytes");
     if (bad.length) {
-      done("silent", `failed the checks: ${bad.join("; ")}`, { text: replyText(answer.line, answer.follow) });
+      close(item, cast, "silent", `failed the checks: ${bad.join("; ")}`, { text });
       continue;
     }
 
@@ -279,13 +377,14 @@ export async function work(state, deps, limits) {
       off = true;
       break;
     }
-    const tag = namedTag(answer.follow, item.tags);
     const reply = {
       cast: item.hash,
-      ...person,
+      fid: cast.author.fid,
+      user: cast.author.username,
       tagger: item.tagger,
       at: deps.now(),
-      text: replyText(answer.line, answer.follow),
+      text,
+      wording,
       url: `${limits.feedBase}/tag/${encodeURIComponent(tag.machineName)}`,
       status: state.mode === "live" ? "sending" : "draft",
     };
@@ -299,13 +398,12 @@ export async function work(state, deps, limits) {
       } catch (error) {
         reply.status = error.refused ? "refused" : "unknown";
         failed = `${error.refused ? "Farcaster refused the reply" : "unclear whether the reply went out"}: ${error.message}`;
-        if (error.refused) {
-          retry("refused");
-          break; // A bad signer or an empty account would refuse the next one too.
-        }
       }
     }
-    done("replied", answer.reason, { status: reply.status, text: reply.text, url: reply.url, reply: reply.hash });
+    if (reply.status === "refused") retry(item, cast, "refused");
+    else close(item, cast, "replied", answer.reason, { status: reply.status, text, url: reply.url, reply: reply.hash });
+    // Whatever stopped this one would use up the next person's turn too.
+    if (reply.status === "refused" || reply.status === "unknown") break;
   }
   counts.waiting = state.queue.length;
   return { ...counts, ...(off ? { off } : {}), ...(failed ? { failed } : {}) };
@@ -313,6 +411,10 @@ export async function work(state, deps, limits) {
 
 function skipReason(state, item, cast, isNew, now, limits) {
   const fid = cast.author.fid;
+  // The record's time is when it went onchain, which can be long after the cast.
+  const posted = postedAt(cast);
+  if (!(posted >= state.startsAt)) return "posted before launch";
+  if (now - posted > limits.maxAge) return "too old";
   if (fid === BOT_FID) return "the bot's own cast";
   if (limits.skipFids.includes(fid)) return "asked to be left alone";
   if (cast.parent_author?.fid === BOT_FID) return "an answer to the bot";

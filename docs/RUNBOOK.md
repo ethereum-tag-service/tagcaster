@@ -197,9 +197,9 @@ node scripts/bot-replies.mjs --room                                 # the hard c
 ```
 
 - A person gets a reply to their first cast after launch that the bot finds fit to answer. Silence does not use up their turn. Every cast with a tag new to Tagcaster is also considered.
-- No reply: Neynar score below 0.5, a reply to that person in the last 24 hours, 15 replies in the last 24 hours, a cast older than 6 hours, an answer to the bot.
-- The model (`claude -p`, the VPS login) gets no tools and no keys. Every line passes the checks in `problems()` before it is sent; a line that fails is silence.
-- A reply is saved before it is sent, and never sent again after an unclear answer.
+- No reply: Neynar score below 0.5, a reply to that person in the last 24 hours, 15 replies in the last 24 hours, a cast posted before launch or more than 6 hours ago, an answer to the bot.
+- The model (`claude -p`, the VPS login) gets no tools and no keys. It writes the first sentence only, and that passes the checks in `problems()` before it is sent; a line that fails is silence. The invitation to follow is written by the code (`followSentence()`).
+- A reply is saved before it is sent, and never sent again after an unclear answer. Any failed send ends the run.
 - State and log: `~/.local/state/tagcaster/bot-replies-<mode>.json` and `.jsonl` (one line per decision, with the reason). Deleting the live state is a new launch: people already answered can be answered again.
 - The processor ignores casts by @tagcaster (`TAGCASTER_BOT_FID` in `src/utils/constants.ts`). A processor without this records the bot's replies as tagged casts.
 

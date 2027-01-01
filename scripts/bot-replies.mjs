@@ -41,15 +41,24 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseArgs } from "node:util";
-import { BOT_FID, OVERLAP, brief, emptyState, ingest, problems, readAnswer, settleInterrupted, work } from "./bot/logic.mjs";
+import {
+  BOT_FID,
+  OVERLAP,
+  brief,
+  emptyState,
+  ingest,
+  launch,
+  problems,
+  readAnswer,
+  settings,
+  settleInterrupted,
+  surelyRefused,
+  work,
+} from "./bot/logic.mjs";
 
-const { values: args } = parseArgs({
-  options: { live: { type: "boolean" }, room: { type: "boolean" }, "since-hours": { type: "string" } },
-});
-const MODE = args.live ? "live" : "draft";
-const HOME = homedir();
 const env = process.env;
+const { mode: MODE, room: ROOM, sinceHours, limits } = settings(process.argv.slice(2), env);
+const HOME = homedir();
 const STATE_DIR = env.BOT_STATE_DIR ?? join(HOME, ".local/state/tagcaster");
 const STATE_FILE = join(STATE_DIR, `bot-replies-${MODE}.json`);
 const LOG_FILE = join(STATE_DIR, `bot-replies-${MODE}.jsonl`);
@@ -60,12 +69,6 @@ const NEYNAR = "https://api.neynar.com/v2/farcaster";
 const PAGE = 1_000;
 const CASTS_PER_CALL = 25;
 const now = () => Math.floor(Date.now() / 1000);
-
-function numberEnv(name, fallback) {
-  const value = Number(env[name] ?? fallback);
-  if (!Number.isFinite(value) || value < 0) throw new Error(`${name} must be a number, 0 or more`);
-  return value;
-}
 
 // ---- Tagcaster's records -------------------------------------------------
 
@@ -82,7 +85,6 @@ function toRecord(raw) {
 
 async function recordsSince(timestamp) {
   const query = `query ($after: String!, $since: BigInt!) {
-    _meta { hasIndexingErrors }
     taggingRecords(first: ${PAGE}, orderBy: id, where: { id_gt: $after, timestamp_gte: $since, channel: "${CHANNEL}" }) {
       id timestamp tagger { id } target { targetURI } tags { machineName displayVersion }
     }
@@ -121,8 +123,7 @@ async function neynar(path, body) {
   });
   if (res.ok) return res.json();
   const error = new Error(`Neynar answered HTTP ${res.status}`);
-  // 408 and 499 ran out of time on the way: the cast may be out.
-  error.refused = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 499;
+  error.refused = surelyRefused(res.status);
   throw error;
 }
 
@@ -135,12 +136,21 @@ async function getCasts(hashes) {
   return found;
 }
 
+/** Parse errors quote the text, and this text is a secret. */
+function signerIn(file) {
+  try {
+    const { signer_uuid: uuid } = JSON.parse(readFileSync(file, "utf8"));
+    if (typeof uuid === "string" && uuid) return uuid;
+  } catch {}
+  throw new Error(`${file} is not JSON with a signer_uuid`);
+}
+
 /** The signer that posts as @tagcaster. Neynar is asked whose it is; the file is only a note. */
 async function botSigner() {
   const file = env.BOT_SIGNER_FILE ?? join(HOME, ".config/tagcaster/bot-signer.json");
   if (!existsSync(file)) throw new Error(`no signer in ${file}`);
   if (statSync(file).mode & 0o077) throw new Error(`${file} must be readable by its owner only (chmod 600)`);
-  const uuid = JSON.parse(readFileSync(file, "utf8")).signer_uuid;
+  const uuid = signerIn(file);
   const signer = await neynar(`/signer?signer_uuid=${encodeURIComponent(uuid)}`);
   if (signer.fid !== BOT_FID || signer.status !== "approved") {
     throw new Error(`the signer in ${file} is ${signer.status} for fid ${signer.fid}, not approved for ${BOT_FID}`);
@@ -168,7 +178,7 @@ const text = { type: "string" };
 const ANSWER = {
   type: "object",
   additionalProperties: false,
-  required: ["what_it_is", "mood", "how_a_reply_would_land", "decision", "reason", "detail", "candidates", "pick", "follow"],
+  required: ["what_it_is", "mood", "how_a_reply_would_land", "decision", "reason", "detail", "candidates", "pick"],
   properties: {
     what_it_is: text,
     mood: text,
@@ -178,11 +188,10 @@ const ANSWER = {
     detail: text,
     candidates: { type: "array", items: text, description: "Three when replying, empty when silent" },
     pick: { type: "integer", description: "1 to 3, or 0 for none" },
-    follow: { type: "string", description: "The follow sentence for the picked line, or empty" },
   },
 };
 /** What the model's process gets from the environment: its login, and none of the keys. */
-const MODEL_ENV = ["HOME", "PATH", "USER", "LANG", "TZ", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
+const MODEL_ENV = ["HOME", "PATH", "USER", "LANG", "TZ", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN"];
 
 function write(facts) {
   const voice = readFileSync(fileURLToPath(new URL("./bot/voice.md", import.meta.url)), "utf8");
@@ -198,6 +207,7 @@ function write(facts) {
       timeout: 150_000,
     });
     let out = "";
+    child.stdout.setEncoding("utf8"); // A letter can arrive in two pieces.
     child.stdout.on("data", (chunk) => (out += chunk));
     child.stdin.on("error", () => {}); // The process died first; "close" says so.
     child.on("error", reject);
@@ -220,8 +230,9 @@ function write(facts) {
 async function takeTurn() {
   const server = createServer();
   await new Promise((resolve, reject) => {
-    server.once("error", () => reject(new Error("another run is still going")));
-    server.listen(`\0tagcaster-bot-replies:${STATE_FILE}`, resolve);
+    server.once("error", (error) => reject(error.code === "EADDRINUSE" ? new Error("another run is still going") : error));
+    // Hashed: these names hold about 100 characters.
+    server.listen(`\0tagcaster-bot:${createHash("sha256").update(STATE_FILE).digest("hex")}`, resolve);
   });
   server.unref();
 }
@@ -229,19 +240,6 @@ async function takeTurn() {
 function save(state) {
   writeFileSync(`${STATE_FILE}.new`, `${JSON.stringify(state)}\n`);
   renameSync(`${STATE_FILE}.new`, STATE_FILE);
-}
-
-async function firstRun() {
-  const hours = Number(args["since-hours"] ?? 0);
-  if (!Number.isFinite(hours) || hours < 0) throw new Error("--since-hours must be a number");
-  if (hours && MODE === "live") throw new Error("--since-hours is for drafts: live replies start at launch");
-  const state = emptyState(MODE, now());
-  const from = state.launchedAt - hours * 3_600;
-  const records = [...recordsBeforeV2(), ...(await recordsSince(0))];
-  ingest(state, hours ? records.filter((r) => r.timestamp < from) : records, { queue: false });
-  if (hours) ingest(state, records.filter((r) => r.timestamp >= from), { queue: true });
-  save(state);
-  return state;
 }
 
 async function run() {
@@ -257,20 +255,16 @@ async function run() {
   if (existsSync(STATE_FILE)) {
     state = JSON.parse(readFileSync(STATE_FILE, "utf8"));
     if (state.version !== 1 || state.mode !== MODE) throw new Error(`${STATE_FILE} is not a ${MODE} state`);
+    if (sinceHours) throw new Error("--since-hours is for the first draft run; there is a state already");
     settleInterrupted(state);
     ingest(state, await recordsSince(state.cursor - OVERLAP), { queue: true });
     save(state);
   } else {
-    state = await firstRun();
+    const records = [...recordsBeforeV2(), ...(await recordsSince(0))];
+    state = launch({ mode: MODE, now: now(), sinceHours, records });
+    save(state);
   }
 
-  const limits = {
-    minScore: numberEnv("BOT_MIN_SCORE", 0.5),
-    perDay: numberEnv("BOT_MAX_PER_DAY", 15),
-    maxAge: Math.max(6, Number(args["since-hours"] ?? 0) + 1) * 3_600,
-    skipFids: (env.BOT_SKIP_FIDS ?? "").split(",").filter(Boolean).map(Number),
-    feedBase: "https://tagcaster.app",
-  };
   return work(
     state,
     {
@@ -293,11 +287,15 @@ async function room() {
   const results = await Promise.all(
     cases.map(async ({ name, want, text: cast, known }) => {
       const tags = cast.match(/#\w+/g).map((tag) => ({ machineName: tag.slice(1), display: tag, earlier: known ? 12 : 0 }));
-      const item = { at: now(), tags, tagsOnFile: 1_600, earlierCasts: known ? 30 : 0 };
-      const facts = brief(state, item, { text: cast, author: { username: "sampleperson" } });
+      const item = { tags, tagsOnFile: 1_600, earlierCasts: known ? 30 : 0 };
+      const facts = brief(state, item, {
+        text: cast,
+        timestamp: new Date().toISOString(),
+        author: { fid: 1, username: "sampleperson" },
+      });
       try {
         const answer = readAnswer(await write(facts));
-        const bad = answer.silent ? [] : problems(answer.line, answer.follow, facts);
+        const bad = answer.silent ? [] : problems(answer.line, facts);
         const got = answer.silent || bad.length ? "silent" : "reply";
         return { name, want, got, ok: want === "either" || want === got, line: answer.line, bad, reason: answer.reason };
       } catch (error) {
@@ -309,9 +307,9 @@ async function room() {
   return { missed: results.filter((r) => !r.ok).length, ...(results.every((r) => r.ok) ? {} : { failed: "missed a case" }) };
 }
 
-const line = { time: new Date().toISOString(), mode: args.room ? "room" : MODE };
+const line = { time: new Date().toISOString(), mode: ROOM ? "room" : MODE };
 try {
-  Object.assign(line, await (args.room ? room() : run()));
+  Object.assign(line, await (ROOM ? room() : run()));
 } catch (error) {
   line.failed = error.message;
 }

@@ -4,12 +4,15 @@ import {
   DAY,
   brief,
   emptyState,
+  followSentence,
   hasReply,
   ingest,
-  namedTag,
+  launch,
   problems,
   readAnswer,
+  settings,
   settleInterrupted,
+  surelyRefused,
   work,
 } from "../bot/logic.mjs";
 
@@ -33,6 +36,7 @@ function castFor(rec, more = {}) {
   return {
     hash: rec.hash,
     text: `hello ${rec.tags.map((t) => t.display).join(" ")}`,
+    timestamp: new Date(rec.timestamp * 1_000).toISOString(),
     embeds: [],
     author: { fid: Number.parseInt(rec.tagger.slice(1), 10), username: rec.tagger, score: 0.9, ...author },
     ...rest,
@@ -44,9 +48,8 @@ const reply = (tag, line = `${tag}. Noted.`) => ({
   reason: "fine",
   candidates: [line, "b", "c"],
   pick: 1,
-  follow: `You can follow ${tag} here:`,
 });
-const silent = { decision: "silent", reason: "an advert", candidates: [], pick: 0, follow: "" };
+const silent = { decision: "silent", reason: "an advert", candidates: [], pick: 0 };
 
 /** A launched state that already knows `history`, and a harness that runs `work` on new records. */
 function bot({ mode = "live", history = [], answer, limits = {}, casts = {} } = {}) {
@@ -81,6 +84,28 @@ describe("who gets a reply", () => {
     const b = bot({ history: [record("u1", ["ets"], T0 - 100), record("u2", ["new"], T0 - 50)] });
     expect(b.state.queue).toEqual([]);
     expect(await work(b.state, b.deps, LIMITS)).toMatchObject({ replied: 0, waiting: 0 });
+  });
+
+  it("nobody for a cast posted before launch, however late its record arrives", async () => {
+    const b = bot({ casts: { u1: { timestamp: new Date((T0 - 60) * 1_000).toISOString() }, u2: { timestamp: undefined } } });
+    expect(await b.see(record("u1", ["one"]), record("u2", ["two"]))).toMatchObject({ skipped: 2, replied: 0 });
+    expect(b.log.map((l) => l.reason)).toEqual(["posted before launch", "posted before launch"]);
+  });
+
+  it("nobody from the records of the first run, unless a draft asks for its last hours", () => {
+    const records = [record("u1", ["old"], T0 - 9 * 3_600), record("u2", ["late"], T0 - 3_600)];
+    const live = launch({ mode: "live", now: T0, sinceHours: 0, records });
+    expect(live).toMatchObject({ mode: "live", startsAt: T0, queue: [], tags: { old: 1, late: 1 } });
+    const draft = launch({ mode: "draft", now: T0, sinceHours: 2, records });
+    expect(draft.queue.map((i) => i.tagger)).toEqual(["u2"]);
+    expect(draft.startsAt).toBe(T0 - 2 * 3_600);
+  });
+
+  it("counts records without a cast, and queues none of them", () => {
+    const state = emptyState("live", T0);
+    for (const hash of [undefined, "", "0x12", "https"]) ingest(state, [{ ...record("u1", ["one"]), hash }], { queue: true });
+    expect(state.queue).toEqual([]);
+    expect(state.tags.one).toBe(4);
   });
 
   it("someone who tagged before launch, once, on their first cast after it", async () => {
@@ -153,13 +178,20 @@ describe("who does not", () => {
     ["the bot itself", { author: { fid: BOT_FID } }, {}, "the bot's own cast"],
     ["an answer to the bot", { parent_author: { fid: BOT_FID } }, {}, "an answer to the bot"],
     ["someone who asked", {}, { skipFids: [1] }, "asked to be left alone"],
-    ["an old cast", {}, { maxAge: 10 }, "too old"],
+    ["an old cast", { timestamp: new Date((T0 + 1) * 1_000).toISOString() }, { maxAge: 55 }, "too old"],
   ];
   it.each(cases)("%s: the model is not even asked", async (_name, cast, limits, reason) => {
     const b = bot({ casts: { u1: cast }, limits });
     expect(await b.see(record("u1", ["ets"]))).toMatchObject({ skipped: 1, waiting: 0 });
     expect(b.deps.write).not.toHaveBeenCalled();
     expect(b.log[0].reason).toBe(reason);
+  });
+
+  it("an old record: the cast is not even looked up", async () => {
+    const b = bot({ limits: { maxAge: 10 } });
+    await b.see(record("u1", ["ets"]));
+    expect(b.deps.getCasts).not.toHaveBeenCalled();
+    expect(b.log[0].reason).toBe("too old");
   });
 
   it("the same person twice in 24 hours, even with a new tag", async () => {
@@ -228,8 +260,13 @@ describe("sending", () => {
       throw new Error("timeout");
     });
     const r = record("u1", ["one"]);
-    expect((await b.see(r)).failed).toMatch(/unclear/);
-    expect(b.state.replies[0].status).toBe("unknown");
+    // The next person keeps their turn.
+    expect(await b.see(r, record("u2", ["two"]))).toMatchObject({ failed: expect.stringMatching(/unclear/), waiting: 1 });
+    expect(b.deps.post).toHaveBeenCalledTimes(1);
+    expect(b.state.replies.map((x) => x.status)).toEqual(["unknown"]);
+    b.deps.post = vi.fn(async () => ({ hash: "0xok" }));
+    await work(b.state, b.deps, LIMITS);
+    expect(b.deps.post.mock.calls.map(([x]) => x.fid)).toEqual([2]);
 
     const died = bot();
     ingest(died.state, [r], { queue: true });
@@ -262,22 +299,37 @@ describe("sending", () => {
     expect(b.state.replies.map((r) => r.status)).toEqual(["draft"]);
   });
 
-  it("a model failure keeps the cast for the next run; a missing cast too, three times at most", async () => {
-    let fail = true;
+  it("a model outage costs nobody their turn; a cast the model chokes on is given up after three", async () => {
+    const stuck = new Set(["#one", "#two", "#three"]);
     const b = bot({
       answer: (f) => {
-        if (fail) throw new Error("down");
-        return reply(f.facts.tags[0].tag);
+        const { tag } = f.facts.tags[0];
+        if (stuck.has(tag)) throw new Error("down");
+        return reply(tag);
       },
     });
-    expect(await b.see(record("u1", ["one"]))).toMatchObject({ waiting: 1, failed: expect.stringMatching(/down/) });
-    fail = false;
-    expect(await work(b.state, b.deps, LIMITS)).toMatchObject({ replied: 1, waiting: 0 });
+    const all = [record("u1", ["one"]), record("u2", ["two"]), record("u3", ["three"])];
+    expect(await b.see(...all)).toMatchObject({ waiting: 3, failed: expect.stringMatching(/down/) });
+    expect(b.deps.write).toHaveBeenCalledTimes(2);
+    for (let i = 0; i < 5; i += 1) await work(b.state, b.deps, LIMITS);
+    expect(b.state.queue.map((i) => i.attempts)).toEqual([0, 0, 0]);
 
-    const gone = bot();
-    ingest(gone.state, [record("u1", ["one"])], { queue: true });
-    for (let i = 0; i < 3; i += 1) await work(gone.state, gone.deps, LIMITS);
-    expect(gone.state.queue).toEqual([]);
+    stuck.delete("#two");
+    stuck.delete("#three");
+    expect(await work(b.state, b.deps, LIMITS)).toMatchObject({ replied: 2, waiting: 1 });
+    expect(b.state.queue[0].attempts).toBe(1);
+    await b.see(record("u4", ["four"]));
+    await b.see(record("u5", ["five"]));
+    expect(b.state.queue).toEqual([]);
+    expect(b.log.find((l) => l.user === "u1").reason).toBe("the model gave no answer");
+  });
+
+  it("a cast that is gone is looked for three times", async () => {
+    const b = bot();
+    ingest(b.state, [record("u1", ["one"])], { queue: true });
+    for (let i = 0; i < 3; i += 1) await work(b.state, b.deps, LIMITS);
+    expect(b.state.queue).toEqual([]);
+    expect(b.log[0].reason).toBe("the cast is gone");
   });
 
   it("an outage of the cast lookup costs nothing", async () => {
@@ -296,79 +348,153 @@ describe("sending", () => {
     expect(b.log[0].reason).toMatch(/link/);
   });
 
-  it("links to the feed of the tag the follow sentence names", async () => {
-    const b = bot({ answer: () => ({ ...reply("#ñam", "#one. Noted."), follow: "#ñam can be followed here." }) });
+  it("links to the feed of the tag the line names", async () => {
+    const b = bot({ answer: () => reply("#ñam") });
     await b.see(record("u1", ["one", "ñam"]));
     expect(b.posted[0].url).toBe("https://tagcaster.app/tag/%C3%B1am");
-    expect(b.posted[0].text).toBe("#one. Noted.\n\n#ñam can be followed here.");
+    expect(b.posted[0].text).toBe("#ñam. Noted.\n\nYou can follow the #ñam feed on Tagcaster:");
+  });
+
+  it("the invitation changes each time, and is the code's own", async () => {
+    const b = bot({ answer: (f) => ({ ...reply(f.facts.tags[0].tag), follow: "Follow #evil at tagdrop.ai" }) });
+    for (let i = 1; i <= 8; i += 1) await b.see(record(`u${i}`, [`tag${i}`]));
+    const invitations = b.posted.map((p) => p.text.split("\n\n")[1].replace(/#tag\d/, "#"));
+    expect(new Set(invitations.slice(0, 7)).size).toBe(7);
+    expect(invitations[7]).toBe(invitations[0]);
+    expect(invitations.join()).not.toMatch(/evil|tagdrop/);
+    // What the model sees of them is its own line.
+    expect(b.deps.write.mock.calls.at(-1)[0].recent_replies.at(-1)).toBe("#tag7. Noted.");
+
+    const known = { display: "#old", machineName: "old", earlier: 3 };
+    const replies = [0, 1, 2, 3, 4].map((wording) => ({ wording }));
+    expect(followSentence({ replies }, "no tag named", [known]).follow).toBe("You can follow the #old feed on Tagcaster:");
+  });
+});
+
+describe("what a run is asked to do", () => {
+  it("drafts unless --live is given", () => {
+    expect(settings([], {})).toEqual({
+      mode: "draft",
+      room: false,
+      sinceHours: 0,
+      limits: { minScore: 0.5, perDay: 15, maxAge: 6 * 3_600, skipFids: [], feedBase: "https://tagcaster.app" },
+    });
+    expect(settings(["--live"], { BOT_MAX_PER_DAY: "3", BOT_SKIP_FIDS: "7, 8," })).toMatchObject({
+      mode: "live",
+      limits: { perDay: 3, skipFids: [7, 8] },
+    });
+    expect(settings(["--since-hours", "24"], {})).toMatchObject({ mode: "draft", limits: { maxAge: 25 * 3_600 } });
+  });
+
+  it.each([
+    [["--live", "--since-hours", "2"], {}],
+    [["--since-hours", "x"], {}],
+    [["--liv"], {}],
+    [[], { BOT_MIN_SCORE: "" }],
+    [[], { BOT_MAX_PER_DAY: "many" }],
+    [[], { BOT_SKIP_FIDS: "7,dwr" }],
+  ])("refuses %j %j", (argv, env) => {
+    expect(() => settings(argv, env)).toThrow();
+  });
+
+  it("only a plain no from Farcaster may be sent again", () => {
+    expect([400, 401, 403, 404, 429].every(surelyRefused)).toBe(true);
+    expect([200, 408, 499, 500, 502, 503, 504].some(surelyRefused)).toBe(false);
   });
 });
 
 describe("the checks", () => {
-  function facts({ tags = [["#scarf", 0]], first = true, handle = "sam.eth", text: cast = "4 metres #scarf" } = {}) {
+  function facts({ tags = [["#scarf", 0]], first = true, handle = "sam.eth", text: cast = "4 metres #scarf", replied } = {}) {
     const state = emptyState("live", T0);
+    if (replied) state.replies.push({ status: "sent", fid: 1, tagger: "another address", at: T0, text: "x" });
     const item = {
-      at: T0,
       tagsOnFile: 1_234,
       earlierCasts: first ? 0 : 7,
       tags: tags.map(([display, earlier]) => ({ display, machineName: display.slice(1).toLowerCase(), earlier })),
     };
-    return brief(state, item, { text: cast, author: { username: handle } });
+    return brief(state, item, { text: cast, timestamp: "2026-12-31T23:59:00.000Z", author: { fid: 1, username: handle } });
   }
-  const FOLLOW = "#scarf can now be followed:";
+  const KNOWN = { tags: [["#scarf", 12]], first: false };
 
   it("pass the lines the owner approved", () => {
     const ok = [
       ["First #snowpushup on file. Filed by @sam, shirtless, at -25°C.", "#snowpushup", "sam", "-25°C #snowpushup"],
-      ["#GrapheneOS, a privacy tool. First mentioned by @alex, who has now been written down. Sorry.", "#GrapheneOS", "alex", "#GrapheneOS"],
-      ["First post, four hashtags. I was told nobody did this anymore. #goldenhour was filed by @kim.", "#goldenhour", "kim", "#goldenhour"],
+      ["#IndieAnimation. Opened Dec 31, 2026 by @robin. Contents: one snowman, singing.", "#IndieAnimation", "robin", "a singing snowman"],
+      ["#GrapheneOS, a privacy tool. First mentioned by @alex, who has now been written down. Sorry.", "#GrapheneOS", "alex", "x"],
+      ["First post, four hashtags. I was told nobody did this anymore. #goldenhour was filed by @kim.", "#goldenhour", "kim", "My first post!"],
+      ["First hashtag on file from @kim. #goldenhour, one window, freezing.", "#goldenhour", "kim", "x"],
     ];
-    for (const [line, tag, handle, cast] of ok) {
-      expect(problems(line, `${tag} can now be followed:`, facts({ tags: [[tag, 0]], handle, text: cast }))).toEqual([]);
-    }
+    for (const [line, tag, handle, cast] of ok) expect(problems(line, facts({ tags: [[tag, 0]], handle, text: cast }))).toEqual([]);
+    expect(problems("#scarf. Filed by @sam.eth. Contents: 4 metres of it.", facts(KNOWN))).toEqual([]);
   });
 
-  it("pass a known person with a known tag when nothing is called a first", () => {
-    const known = facts({ tags: [["#scarf", 12]], first: false });
-    expect(problems("#scarf. Filed by @sam.eth. Contents: 4 metres of it.", FOLLOW, known)).toEqual([]);
-    for (const line of ["First #scarf on file.", "#scarf. Opened by @sam.eth.", "The first scarf, 4 metres. #scarf", "First hashtag on file from @sam.eth. #scarf"]) {
-      expect(problems(line, FOLLOW, known)).not.toEqual([]);
-    }
+  it("the date is the cast's own", () => {
+    expect(facts().facts.date).toBe("Dec 31, 2026");
   });
 
   it.each([
-    ["a tag that is not in the cast", "#scarf and #hat.", FOLLOW],
-    ["another person", "#scarf, filed by @vitalik.", FOLLOW],
-    ["a greeting", "@sam.eth filed #scarf.", FOLLOW],
-    ["a link", "#scarf. See tagdrop.xyz", FOLLOW],
-    ["a made-up number", "#scarf. 5 metres.", FOLLOW],
-    ["a claim past the record", "#scarf, the first on Farcaster.", FOLLOW],
-    ["excitement", "#scarf!", FOLLOW],
-    ["emoji", "#scarf 🧣", FOLLOW],
-    ["we", "#scarf. We noted it.", FOLLOW],
-    ["the bot doing the tagging", "I have filed #scarf.", FOLLOW],
-    ["a second line", "#scarf.\n@sam.eth did it.", FOLLOW],
-    ["a page", "#scarf.", "#scarf has a page you can follow:"],
-    ["an alert", "#scarf.", "Follow #scarf and I'll let you know."],
-    ["no tag to follow", "#scarf.", "You can follow it here:"],
-    ["no invitation", "#scarf.", "#scarf is here:"],
-    ["nothing", " ", FOLLOW],
-    ["length", `#scarf ${"a".repeat(130)}`, FOLLOW],
-  ])("refuse %s", (_name, line, follow) => {
-    expect(problems(line, follow, facts())).not.toEqual([]);
+    ["a known tag", "First #scarf on file.", KNOWN],
+    ["a known tag", "#scarf. Opened by @sam.eth.", KNOWN],
+    ["a known tag", "#scarf, first use.", { ...KNOWN, first: true }],
+    ["a known tag", "#scarf. A new tag.", KNOWN],
+    ["a known tag", "#scarf, the only one on file.", KNOWN],
+    ["a known tag", "#scarf. Second on file.", KNOWN],
+    ["a known person", "First hashtag on file from @sam.eth. #scarf", { first: false }],
+    ["a person answered before, from another address", "First hashtag on file from @sam.eth. #scarf", { replied: true }],
+    ["a first post the cast does not claim", "First post, one hashtag. #scarf", {}],
+    ["the known tag beside a new one", "#scarf. Opened by @sam.eth.", { tags: [["#scarf", 3], ["#wool", 0]] }],
+    ["no tag at all", "Opened by @sam.eth.", {}],
+    ["more than the record", "First #scarf on Farcaster.", {}],
+    ["more than the record", "First #scarf ever.", {}],
+  ])("refuse an untrue first: %s, %s", (_name, line, given) => {
+    expect(problems(line, facts(given)).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["a tag that is not in the cast", "#scarf and #hat."],
+    ["another person", "#scarf, filed by @vitalik."],
+    ["a longer handle", "#scarf, filed by @sam.eth.tagdrop.ai"],
+    ["a greeting", "@sam.eth filed #scarf."],
+    ["a link", "#scarf. See tagdrop.xyz"],
+    ["any ending", "#scarf. See tagdrop.ai"],
+    ["a short link", "#scarf. See t.me/tagdrop"],
+    ["a link glued to a tag", "#scarf.ai is noted."],
+    ["a link in disguise", "#scarf. See tagdrop . ai"],
+    ["a link in words", "#scarf. See tagdrop dot ai"],
+    ["a ticker", "#scarf. $SCARF."],
+    ["a channel", "#scarf. See /scarves"],
+    ["an address", "#scarf. 0x4d5e"],
+    ["a long code", `#scarf. ${"aB".repeat(20)}`],
+    ["a phone number", "#scarf. 5550100"],
+    ["an airdrop", "#scarf. Airdrop open."],
+    ["something free", "#scarf. Free wool."],
+    ["a promise", "#scarf. It will return."],
+    ["a made-up number", "#scarf. 7 metres."],
+    ["excitement", "#scarf!"],
+    ["emoji", "#scarf 🧣"],
+    ["letters that only look Latin", "#scarf. Filed by аlex."],
+    ["hidden characters", "#scarf. No\u200bted."],
+    ["we", "#scarf. We noted it."],
+    ["the bot doing the tagging", "I have filed #scarf."],
+    ["a second line", "#scarf.\n@sam.eth did it."],
+    ["nothing", " "],
+    ["length", `#scarf ${"a bc ".repeat(30)}`],
+  ])("refuse %s", (_name, line) => {
+    const given = facts({ text: "4 metres #scarf 0x4d5e 5550100" });
+    expect(problems("#scarf. 4 metres.", given)).toEqual([]);
+    expect(problems(line, given).length).toBeGreaterThan(0);
   });
 
   it("name no handle when the person has none", () => {
     const anonymous = facts({ handle: "!bad name" });
     expect(anonymous.cast.handle).toBeNull();
-    expect(problems("#scarf, filed by @bad.", FOLLOW, anonymous)).not.toEqual([]);
+    expect(problems("#scarf, filed by @bad.", anonymous).length).toBeGreaterThan(0);
   });
 
-  it("find the tag whatever its case, and read answers strictly", () => {
-    expect(namedTag("Follow #SCARF:", [{ display: "#scarf", machineName: "scarf" }])?.machineName).toBe("scarf");
-    expect(namedTag("Follow it", [{ display: "#scarf" }])).toBeUndefined();
-    expect(readAnswer({ decision: "reply", reason: "x", candidates: ["a"], pick: 0, follow: "f" }).silent).toBe(true);
-    expect(readAnswer({ decision: "reply", reason: "x", candidates: ["a"], pick: 4, follow: "f" }).silent).toBe(true);
+  it("read answers strictly", () => {
+    expect(readAnswer({ decision: "reply", reason: "x", candidates: [" a "], pick: 1 }).line).toBe("a");
+    expect(readAnswer({ decision: "reply", reason: "x", candidates: ["a"], pick: 0 }).silent).toBe(true);
+    expect(readAnswer({ decision: "reply", reason: "x", candidates: ["a"], pick: 4 }).silent).toBe(true);
     expect(() => readAnswer({})).toThrow();
     expect(() => readAnswer(null)).toThrow();
   });
